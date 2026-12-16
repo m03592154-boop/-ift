@@ -2235,76 +2235,238 @@ struct CapoView: View {
 }
 
 struct IntervalsView: View {
-    @State private var selected = 4
-    @State private var rootString = 5
     @AppStorage("ToneGlass.InstrumentType") private var instrumentType = "Электрогитара"
     @AppStorage("ToneGlass.StringCount") private var stringCount = 6
-    private var openMIDIs: [Int] { GuitarSetup.openMIDINotes(instrumentType: instrumentType, stringCount: stringCount) }
+
+    @State private var selectedInterval = 4
+    @State private var rootString = 0
     @State private var rootFret = 0
     @State private var directionUp = true
-    private let values: [(String, Int, String)] = [
-        ("Прима",0,"Та же нота"),("Малая секунда",1,"1 полутон"),("Большая секунда",2,"2 полутона"),
-        ("Малая терция",3,"3 полутона"),("Большая терция",4,"4 полутона"),("Чистая кварта",5,"5 полутонов"),
-        ("Тритон",6,"6 полутонов"),("Чистая квинта",7,"7 полутонов"),("Малая секста",8,"8 полутонов"),
-        ("Большая секста",9,"9 полутонов"),("Малая септима",10,"10 полутонов"),("Большая септима",11,"11 полутонов"),("Октава",12,"12 полутонов")
+    @State private var showIntervalPicker = false
+
+    private let intervals: [(name: String, semitones: Int, description: String)] = [
+        ("Чистая прима", 0, "0 полутонов · та же нота"),
+        ("Малая секунда", 1, "1 полутон"),
+        ("Большая секунда", 2, "2 полутона"),
+        ("Малая терция", 3, "3 полутона"),
+        ("Большая терция", 4, "4 полутона"),
+        ("Чистая кварта", 5, "5 полутонов"),
+        ("Тритон", 6, "6 полутонов"),
+        ("Чистая квинта", 7, "7 полутонов"),
+        ("Малая секста", 8, "8 полутонов"),
+        ("Большая секста", 9, "9 полутонов"),
+        ("Малая септима", 10, "10 полутонов"),
+        ("Большая септима", 11, "11 полутонов"),
+        ("Чистая октава", 12, "12 полутонов"),
+        ("Малая нона", 13, "13 полутонов"),
+        ("Большая нона", 14, "14 полутонов"),
+        ("Малая децима", 15, "15 полутонов"),
+        ("Большая децима", 16, "16 полутонов"),
+        ("Чистая ундецима", 17, "17 полутонов"),
+        ("Чистая дуодецима", 19, "19 полутонов"),
+        ("Двойная октава", 24, "24 полутона")
     ]
-    private var rootMIDI: Int { openMIDIs.indices.contains(rootString) ? openMIDIs[rootString] + rootFret : openMIDIs.last! + rootFret }
-    private var targetMIDI: Int { max(0, rootMIDI + (directionUp ? values[selected].1 : -values[selected].1)) }
-    private var targetName: String { pitchNames[targetMIDI % 12] }
+
+    private var openMIDIs: [Int] {
+        GuitarSetup.openMIDINotes(instrumentType: instrumentType, stringCount: stringCount)
+    }
+    private var safeRootString: Int {
+        min(max(0, rootString), max(0, openMIDIs.count - 1))
+    }
+    private var rootMIDI: Int {
+        guard openMIDIs.indices.contains(safeRootString) else { return 40 + rootFret }
+        return openMIDIs[safeRootString] + rootFret
+    }
+    private var interval: (name: String, semitones: Int, description: String) {
+        intervals.indices.contains(selectedInterval) ? intervals[selectedInterval] : intervals[4]
+    }
+    private var targetMIDI: Int {
+        max(0, rootMIDI + (directionUp ? interval.semitones : -interval.semitones))
+    }
+    private var rootName: String { GuitarSetup.noteName(for: rootMIDI) }
+    private var targetName: String { GuitarSetup.noteName(for: targetMIDI) }
     private var stringNames: [String] { openMIDIs.map(GuitarSetup.pitchName(for:)) }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                screenHeader("Библиотека интервалов", "КОНСТРУКТОР")
-                VStack(spacing: 8) {
-                    ForEach(Array(values.enumerated()), id: \.offset) { index, item in
-                        Button { selected = index } label: {
-                            HStack { VStack(alignment: .leading, spacing: 3) { Text(item.0).foregroundStyle(Color.primary); Text(item.2).font(.caption).foregroundStyle(Color.primary.opacity(0.55)) }; Spacer(); if selected == index { Image(systemName: "checkmark.circle.fill").foregroundStyle(AppPalette.sage) } }
-                                .padding(12).background(selected == index ? AppPalette.ice.opacity(0.15) : .white.opacity(0.045), in: RoundedRectangle(cornerRadius: 12))
-                        }.buttonStyle(.plain)
-                    }
-                }.padding(14).glassCard().padding(.horizontal, 18)
-                VStack(alignment: .leading, spacing: 12) {
-                    Text(values[selected].0).font(.title2.bold())
-                    Picker("Направление", selection: $directionUp) { Text("Вверх").tag(true); Text("Вниз").tag(false) }.pickerStyle(.segmented)
-                    Text("Выбери исходную ноту на грифе").font(.caption).foregroundStyle(Color.primary.opacity(0.6))
-                    guitarPicker
+            VStack(alignment: .leading, spacing: 16) {
+                screenHeader("Библиотека интервалов", "ИНТЕРАКТИВНЫЙ ГРИФ")
+
+                VStack(alignment: .leading, spacing: 10) {
                     HStack {
-                        VStack { Text(pitchNames[rootMIDI % 12]).font(.title2.bold()); Text("Исходная").font(.caption2) }.frame(maxWidth: .infinity).padding(10).background(AppPalette.sage.opacity(0.2), in: RoundedRectangle(cornerRadius: 12))
-                        Image(systemName: "arrow.right").foregroundStyle(AppPalette.ice)
-                        VStack { Text(targetName).font(.title2.bold()); Text("Интервал").font(.caption2) }.frame(maxWidth: .infinity).padding(10).background(AppPalette.ice.opacity(0.2), in: RoundedRectangle(cornerRadius: 12))
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Выбранный интервал").font(.caption).foregroundStyle(Color.primary.opacity(0.58))
+                            Text(interval.name).font(.title3.bold()).foregroundStyle(AppPalette.ice)
+                        }
+                        Spacer()
+                        Button {
+                            showIntervalPicker = true
+                        } label: {
+                            Label("Выбрать", systemImage: "slider.horizontal.3")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(AppPalette.charcoal)
+                                .padding(.horizontal, 14).padding(.vertical, 11)
+                                .background(AppPalette.ice, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
                     }
-                    Text("Расстояние: \(values[selected].1) полутонов · без воспроизведения звука").font(.caption).foregroundStyle(Color.primary.opacity(0.6))
-                }.padding(16).glassCard().padding(.horizontal, 18)
-            }.padding(.bottom, 20)
+                    Text(interval.description)
+                        .font(.caption)
+                        .foregroundStyle(Color.primary.opacity(0.58))
+                    Picker("Направление", selection: $directionUp) {
+                        Text("Вверх").tag(true)
+                        Text("Вниз").tag(false)
+                    }
+                    .pickerStyle(.segmented)
+                }
+                .padding(16).glassCard().padding(.horizontal, 18)
+
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack {
+                        Text("Гриф гитары").font(.headline)
+                        Spacer()
+                        Text("Нажми на любую ноту").font(.caption).foregroundStyle(Color.primary.opacity(0.55))
+                    }
+                    fretboard
+                    HStack(spacing: 8) {
+                        legendDot(color: AppPalette.sage, title: "Основа")
+                        legendDot(color: AppPalette.ice, title: "Интервал")
+                    }
+                    HStack(spacing: 10) {
+                        noteCard(title: "Исходная нота", note: rootName, color: AppPalette.sage)
+                        Image(systemName: "arrow.right").font(.headline).foregroundStyle(AppPalette.ice)
+                        noteCard(title: interval.name, note: targetName, color: AppPalette.ice)
+                    }
+                    Text("Выбери другую ноту на грифе — расположение интервала автоматически перестроится от неё.")
+                        .font(.caption).foregroundStyle(Color.primary.opacity(0.58))
+                }
+                .padding(16).glassCard().padding(.horizontal, 18)
+            }
+            .padding(.bottom, 22)
         }
-        .onAppear { rootString = max(0, stringCount - 1) }
+        .sheet(isPresented: $showIntervalPicker) {
+            intervalPickerSheet
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
+        .onAppear {
+            rootString = min(max(0, stringCount - 1), max(0, openMIDIs.count - 1))
+        }
+        .onChange(of: stringCount) { _, value in
+            rootString = min(max(0, value - 1), max(0, openMIDIs.count - 1))
+            rootFret = min(rootFret, 24)
+        }
+        .onChange(of: instrumentType) { _, _ in
+            rootString = min(max(0, stringCount - 1), max(0, openMIDIs.count - 1))
+        }
     }
 
-    private var guitarPicker: some View {
+    private var intervalPickerSheet: some View {
+        NavigationStack {
+            List {
+                ForEach(Array(intervals.enumerated()), id: \.offset) { index, item in
+                    Button {
+                        selectedInterval = index
+                        showIntervalPicker = false
+                    } label: {
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(item.name).font(.body.weight(.semibold)).foregroundStyle(Color.primary)
+                                Text(item.description).font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if selectedInterval == index {
+                                Image(systemName: "checkmark.circle.fill").foregroundStyle(AppPalette.sage)
+                            }
+                        }
+                        .padding(.vertical, 3)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .listRowBackground(selectedInterval == index ? AppPalette.sage.opacity(0.12) : Color.clear)
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(AppPalette.background.ignoresSafeArea())
+            .navigationTitle("Выбор интервала")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Готово") { showIntervalPicker = false }
+                }
+            }
+        }
+    }
+
+    private var fretboard: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             VStack(spacing: 5) {
-                HStack { Text("Стр.").frame(width: 28); ForEach(0...24, id: \.self) { f in Text("\(f)").font(.system(size: 9)).frame(width: 30) } }
+                HStack(spacing: 2) {
+                    Text("Стр.").frame(width: 30)
+                    ForEach(0...24, id: \.self) { fret in
+                        Text("\(fret)").font(.system(size: 9, weight: .medium))
+                            .foregroundStyle(Color.primary.opacity(0.6))
+                            .frame(width: 31)
+                    }
+                }
                 ForEach(openMIDIs.indices.reversed(), id: \.self) { string in
                     HStack(spacing: 2) {
-                        Text(stringNames[string]).font(.caption.bold()).frame(width: 28)
+                        Text(stringNames[string]).font(.caption2.bold())
+                            .foregroundStyle(Color.primary.opacity(0.8))
+                            .frame(width: 30)
                         ForEach(0...24, id: \.self) { fret in
                             let midi = openMIDIs[string] + fret
-                            let isRoot = string == rootString && fret == rootFret
-                            let isTarget = midi % 12 == targetMIDI % 12 && !isRoot
-                            Button { rootString = string; rootFret = fret } label: {
-                                Circle().fill(isRoot ? AppPalette.sage : (isTarget ? AppPalette.ice : Color.white.opacity(0.07)))
-                                    .frame(width: 25, height: 25)
-                                    .overlay(Text(isRoot ? "1" : (isTarget ? "2" : "")).font(.system(size: 9, weight: .bold)).foregroundStyle(AppPalette.charcoal))
-                            }.buttonStyle(.plain).frame(width: 30)
+                            let isRoot = string == safeRootString && fret == rootFret
+                            let isInterval = !isRoot && midi % 12 == targetMIDI % 12
+                            Button {
+                                rootString = string
+                                rootFret = fret
+                            } label: {
+                                ZStack {
+                                    Circle()
+                                        .fill(isRoot ? AppPalette.sage : (isInterval ? AppPalette.ice : Color.white.opacity(0.055)))
+                                        .frame(width: 27, height: 27)
+                                    if isRoot {
+                                        Text("1").font(.system(size: 10, weight: .heavy)).foregroundStyle(AppPalette.charcoal)
+                                    } else if isInterval {
+                                        Text("2").font(.system(size: 10, weight: .heavy)).foregroundStyle(AppPalette.charcoal)
+                                    }
+                                }
+                                .frame(width: 31, height: 30)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
                         }
-                    }.overlay(alignment: .bottom) { Rectangle().fill(.white.opacity(0.22)).frame(height: 1).padding(.leading, 28) }
+                    }
+                    .overlay(alignment: .bottom) {
+                        Rectangle().fill(.white.opacity(0.22)).frame(height: 1).padding(.leading, 30)
+                    }
                 }
-            }.padding(8).background(Color(red: 0.19, green: 0.12, blue: 0.09), in: RoundedRectangle(cornerRadius: 12))
+                HStack {
+                    Text("● 1 — основная нота     ● 2 — выбранный интервал")
+                        .font(.system(size: 9)).foregroundStyle(Color.primary.opacity(0.55))
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(10)
+            .background(Color(red: 0.19, green: 0.12, blue: 0.09), in: RoundedRectangle(cornerRadius: 13))
         }
-        .onChange(of: stringCount) { _, value in rootString = max(0, value - 1) }
-        .onChange(of: instrumentType) { _, _ in rootString = max(0, stringCount - 1) }
+    }
+
+    private func legendDot(color: Color, title: String) -> some View {
+        HStack(spacing: 5) {
+            Circle().fill(color).frame(width: 9, height: 9)
+            Text(title).font(.caption2).foregroundStyle(Color.primary.opacity(0.7))
+        }
+    }
+
+    private func noteCard(title: String, note: String, color: Color) -> some View {
+        VStack(spacing: 4) {
+            Text(note).font(.title3.bold()).foregroundStyle(color)
+            Text(title).font(.caption2).foregroundStyle(Color.primary.opacity(0.62)).lineLimit(1).minimumScaleFactor(0.75)
+        }
+        .frame(maxWidth: .infinity).padding(10)
+        .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
     }
 }
 
