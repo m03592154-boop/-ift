@@ -201,8 +201,8 @@ final class GameStore: ObservableObject {
 
 }
 
-let worlds = ["Знакомство с гитарой", "Первые аккорды", "Бой и ритм", "Баррэ и техника", "Музыкальность и свобода"]
-let worldSymbols = ["tent.fill", "building.2.fill", "music.note", "mountain.2.fill", "guitars.fill"]
+let worlds = ["Закрепляем Em и Am, добавляем новые аккорды"]
+let worldSymbols = ["guitars.fill"]
 let secretPrices = [30, 50, 70, 90, 120]
 let achievementNames = [
     "Первые шаги", "Первый мир", "Двадцать уроков", "Аккордовый новичок", "Аккордовый мастер",
@@ -210,8 +210,8 @@ let achievementNames = [
     "Звёздный ученик", "Коллекционер", "Пять уроков", "Опытный гитарист", "Легенда Tone Glass"
 ]
 let achievementDetails = [
-    "Пройди первый урок", "Полностью пройди Лагерь новичка", "Пройди 20 уроков", "Пройди 5 уровней Деревни аккордов", "Полностью пройди Деревню аккордов",
-    "Пройди 15 уроков", "Полностью пройди Город ритма", "Полностью пройди Горы гамм", "Начни обучение в трёх разных мирах", "Полностью пройди любой мир",
+    "Пройди первый урок", "Полностью пройди мир «Знакомство с гитарой»", "Пройди 20 уроков", "Пройди 5 уроков мира «Первые аккорды»", "Полностью пройди мир «Первые аккорды»",
+    "Пройди 15 уроков", "Полностью пройди мир «Ноты на всех струнах»", "Полностью пройди мир «Первые аккорды»", "Начни обучение в трёх разных мирах", "Полностью пройди любой мир",
     "Набери 50 звёзд", "Набери 100 звёзд", "Пройди 5 уроков", "Достигни 10 уровня", "Пройди все пять миров"
 ]
 
@@ -289,6 +289,8 @@ struct TunerView: View {
     @StateObject private var game = GameStore.shared
     @State private var chromatic = false
     @AppStorage("ToneGlass.LastTuningName") private var tuningName = "Standard"
+    @AppStorage("ToneGlass.InstrumentType") private var instrumentType = "Электрогитара"
+    @AppStorage("ToneGlass.StringCount") private var stringCount = 6
     @State private var tuningTab = 0
     @State private var selectedString = 5
     @State private var showAddTuning = false
@@ -304,10 +306,19 @@ struct TunerView: View {
         "Open D":["D₂","A₂","D₃","F♯₃","A₃","D₄"],
         "Half-step Down":["E♭₂","A♭₂","D♭₃","G♭₃","B♭₃","E♭₄"]
     ]
-    private var currentNotes: [String] { game.savedTunings[tuningName] ?? builtIn[tuningName] ?? builtIn["Standard"]! }
+    private var standardMIDIs: [Int] { GuitarSetup.openMIDINotes(instrumentType: instrumentType, stringCount: stringCount) }
+    private var standardNotes: [String] { standardMIDIs.map(GuitarSetup.noteName(for:)) }
+    private var availablePresetNames: [String] { stringCount == 6 ? builtIn.keys.sorted() : ["Standard"] }
+    private func notesForTuning(_ name: String) -> [String] {
+        if let saved = game.savedTunings[name], saved.count == stringCount { return saved }
+        if let preset = builtIn[name], preset.count == stringCount { return preset }
+        return standardNotes
+    }
+    private var currentNotes: [String] { notesForTuning(tuningName) }
     private var targetNote: String { tuner.targetNote.isEmpty ? "—" : tuner.targetNote }
     private func updateTunerTarget() {
-        tuner.chromaticMode=chromatic
+        if !currentNotes.indices.contains(selectedString) { selectedString = max(0, currentNotes.count - 1) }
+        tuner.chromaticMode = chromatic
         tuner.targetMIDINotes = chromatic ? [] : (currentNotes.indices.contains(selectedString) ? [midiNumber(for: currentNotes[selectedString])].compactMap { $0 } : currentNotes.compactMap { midiNumber(for: $0) })
     }
     var body: some View {
@@ -340,71 +351,100 @@ struct TunerView: View {
                                 Button { selectedString = index; updateTunerTarget() } label: {
                                     VStack(spacing: 3) {
                                         Text(currentNotes[index].replacingOccurrences(of: "₀", with: "").replacingOccurrences(of: "₁", with: "").replacingOccurrences(of: "₂", with: "").replacingOccurrences(of: "₃", with: "").replacingOccurrences(of: "₄", with: "")).font(.system(size: 13, weight: .bold))
-                                        Text("\(6-index)").font(.system(size: 9))
+                                        Text("\(stringCount-index)").font(.system(size: 9))
                                     }.frame(maxWidth: .infinity).padding(.vertical, 8).background(selectedString == index ? AppPalette.ice : .white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10)).foregroundStyle(selectedString == index ? AppPalette.charcoal : Color.primary)
                                 }.buttonStyle(.plain)
                             }
                         }.padding(.horizontal, 8).padding(.top, 4)
                     }
                 }.padding(22).glassCard().padding(.horizontal,18)
-                if false && !chromatic && showTuningPicker {
-                    VStack(alignment:.leading,spacing:12) {
-                    HStack { Text("Строй гитары").font(.headline); Spacer(); Button { showAddTuning=true } label: { Label("Добавить свой",systemImage:"plus").font(.caption.bold()) } }
-                    Picker("",selection:$tuningTab) { Text("Готовые").tag(0); Text("Сохранённые").tag(1) }.pickerStyle(.segmented)
-                    let names = tuningTab == 0 ? builtIn.keys.sorted() : game.savedTunings.keys.sorted()
-                    if names.isEmpty { Text("Пока нет сохранённых строев.").font(.caption).foregroundStyle(Color.primary.opacity(0.5)) }
-                    else {
-                        LazyVGrid(columns:[GridItem(.flexible()),GridItem(.flexible())],spacing:8) {
-                            ForEach(names,id:\.self) { name in
-                                Button { tuningName=name; showTuningPicker = false } label: {
-                                    Text(name).font(.caption.bold()).foregroundStyle(tuningName==name ? AppPalette.charcoal:Color.primary).frame(maxWidth:.infinity).padding(10).background(tuningName==name ? AppPalette.ice:.white.opacity(0.06),in:RoundedRectangle(cornerRadius:10))
-                                }.buttonStyle(.plain).contextMenu { if tuningTab==1 { Button("Удалить строй",role:.destructive) { game.savedTunings.removeValue(forKey:name); if tuningName==name { tuningName="Standard" } } } }
-                            }
-                        }
-                    }
-                    Text("Обычный режим настраивает выбранную струну.").font(.caption).foregroundStyle(Color.primary.opacity(0.55))
-                    }.padding(16).glassCard().padding(.horizontal,18)
-                }
+
                 Button { tuner.isRunning ? tuner.stop() : tuner.start() } label: { Label(tuner.isRunning ? "Остановить" : "Начать настройку",systemImage:tuner.isRunning ? "pause.fill":"mic.fill").font(.headline).foregroundStyle(AppPalette.charcoal).frame(maxWidth:.infinity).padding(16).background(LinearGradient(colors:[AppPalette.ice,AppPalette.sage],startPoint:.leading,endPoint:.trailing),in:RoundedRectangle(cornerRadius:17)) }.padding(.horizontal,18)
                 if let error=tuner.errorMessage { Text(error).font(.caption).foregroundStyle(.red).padding(.horizontal,20) }
             }.padding(.bottom,15)
         }
-        .sheet(isPresented: $showTuningPicker) {
-            NavigationStack {
-                VStack(alignment: .leading, spacing: 14) {
-                    Picker("Категория", selection: $tuningTab) { Text("Готовые").tag(0); Text("Мои строи").tag(1) }.pickerStyle(.segmented)
-                    let names = tuningTab == 0 ? builtIn.keys.sorted() : game.savedTunings.keys.sorted()
-                    if names.isEmpty { ContentUnavailableView("Нет сохранённых строев", systemImage: "guitars", description: Text("Добавь свой строй кнопкой ниже.")) }
-                    else { LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                        ForEach(names, id: \.self) { name in
-                            Button { tuningName = name; showTuningPicker = false; updateTunerTarget() } label: {
-                                VStack(spacing: 5) { Text(name).font(.headline); Text((game.savedTunings[name] ?? builtIn[name] ?? []).joined(separator: " · ")).font(.caption2).lineLimit(1) }
-                                    .frame(maxWidth: .infinity).padding(13).background(tuningName == name ? AppPalette.ice.opacity(0.28) : Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 13))
-                            }.buttonStyle(.plain).contextMenu { if tuningTab == 1 { Button("Удалить строй", role: .destructive) { game.savedTunings.removeValue(forKey: name); if tuningName == name { tuningName = "Standard"; updateTunerTarget() } } } }
+        .overlay {
+            if showTuningPicker {
+                ZStack {
+                    Color.black.opacity(0.56).ignoresSafeArea()
+                        .onTapGesture { showTuningPicker = false }
+                    VStack(alignment: .leading, spacing: 14) {
+                        HStack {
+                            Text("Выбор строя").font(.title3.bold())
+                            Spacer()
+                            Button { showTuningPicker = false } label: { Image(systemName: "xmark.circle.fill").font(.title2).foregroundStyle(.secondary) }
                         }
-                    } }
-                    Button { showAddTuning = true } label: { Label("Добавить свой строй", systemImage: "plus.circle.fill").frame(maxWidth: .infinity).padding(13) }.buttonStyle(.borderedProminent)
-                    Spacer(minLength: 0)
-                }.padding(18).navigationTitle("Выбор строя").navigationBarTitleDisplayMode(.inline)
-                    .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Готово") { showTuningPicker = false } } }
-            }.presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
+                        Picker("Категория", selection: $tuningTab) {
+                            Text("Готовые").tag(0)
+                            Text("Мои строи").tag(1)
+                        }.pickerStyle(.segmented)
+                        let names = tuningTab == 0 ? availablePresetNames : game.savedTunings.filter { $0.value.count == stringCount }.keys.sorted()
+                        if names.isEmpty {
+                            Text("Нет сохранённых строев с \(stringCount) струнами.")
+                                .font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 65)
+                        } else {
+                            ScrollView {
+                                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 9) {
+                                    ForEach(names, id: \.self) { name in
+                                        Button {
+                                            tuningName = name
+                                            selectedString = max(0, stringCount - 1)
+                                            updateTunerTarget()
+                                            showTuningPicker = false
+                                        } label: {
+                                            VStack(spacing: 5) {
+                                                Text(name).font(.subheadline.bold())
+                                                Text(notesForTuning(name).joined(separator: " · ")).font(.system(size: 9)).lineLimit(2).multilineTextAlignment(.center)
+                                            }
+                                            .frame(maxWidth: .infinity, minHeight: 62)
+                                            .padding(8)
+                                            .background(tuningName == name ? AppPalette.ice.opacity(0.25) : Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
+                                        }.buttonStyle(.plain)
+                                            .contextMenu {
+                                                if tuningTab == 1 {
+                                                    Button("Удалить строй", role: .destructive) {
+                                                        game.savedTunings.removeValue(forKey: name)
+                                                        if tuningName == name { tuningName = "Standard"; updateTunerTarget() }
+                                                    }
+                                                }
+                                            }
+                                    }
+                                }
+                            }.frame(maxHeight: 230)
+                        }
+                        Button { showAddTuning = true } label: {
+                            Label("Добавить свой строй", systemImage: "plus.circle.fill")
+                                .font(.subheadline.bold()).frame(maxWidth: .infinity).padding(12)
+                        }.buttonStyle(.borderedProminent).tint(AppPalette.sage)
+                    }
+                    .padding(18)
+                    .frame(maxWidth: 360)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(.white.opacity(0.16), lineWidth: 1))
+                    .padding(.horizontal, 22)
+                }
+                .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                .zIndex(10)
+            }
         }
-        .onAppear { updateTunerTarget() }
+        .onAppear { selectedString = max(0, stringCount - 1); updateTunerTarget() }
         .onDisappear { tuner.stop() }
         .onChange(of:tuningName) { _,_ in updateTunerTarget() }
         .onChange(of:chromatic) { _,_ in updateTunerTarget() }
+        .onChange(of:stringCount) { _,_ in selectedString = max(0, stringCount - 1); updateTunerTarget() }
+        .onChange(of:instrumentType) { _,_ in selectedString = max(0, stringCount - 1); updateTunerTarget() }
         .alert("Добавить свой строй",isPresented:$showAddTuning) {
             TextField("Название",text:$newTuningName)
             TextField("Ноты через пробел",text:$newTuningNotes)
             Button("Отмена",role:.cancel) { }
             Button("Сохранить") {
                 let notes=newTuningNotes.split(whereSeparator:\.isWhitespace).map(String.init)
-                if !newTuningName.trimmingCharacters(in:.whitespaces).isEmpty && notes.count==6 {
+                if !newTuningName.trimmingCharacters(in:.whitespaces).isEmpty && notes.count == stringCount && notes.allSatisfy({ midiNumber(for: $0) != nil }) {
                     game.savedTunings[newTuningName]=notes
                     tuningName=newTuningName; tuningTab=1
                 }
             }
-        } message: { Text("Введи шесть нот от шестой струны к первой, например E2 A2 D3 G3 B3 E4.") }
+        } message: { Text("Введи ноты через пробел от самой толстой струны к самой тонкой. Сейчас нужно нот: \(stringCount).") }
     }
     private func modeButton(_ title:String,active:Bool,action:@escaping()->Void)->some View { Button(action:action) { Text(title).font(.caption.weight(.semibold)).foregroundStyle(active ? AppPalette.charcoal:Color.primary.opacity(0.7)).padding(.horizontal,15).padding(.vertical,9).background(active ? AppPalette.ice:Color.clear,in:Capsule()) }.buttonStyle(.plain) }
 }
@@ -617,7 +657,6 @@ struct MetronomeView: View {
 
 // MARK: - Chords: generator, lookup, recognition
 
-let guitarOpenMIDINotes = [40, 45, 50, 55, 59, 64] // E A D G B E, low to high
 let pitchNames = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"]
 
 func midiNumber(for note:String) -> Int? {
@@ -634,6 +673,38 @@ func midiNumber(for note:String) -> Int? {
     let canonical=flats[root] ?? root.replacingOccurrences(of:"#",with:"♯")
     guard let pitch=pitchNames.firstIndex(of:canonical) else { return nil }
     return (octave+1)*12+pitch
+}
+
+enum GuitarSetup {
+    static func openMIDINotes(instrumentType: String, stringCount: Int) -> [Int] {
+        if instrumentType == "Бас-гитара" {
+            switch stringCount {
+            case 5: return [23, 28, 33, 38, 43]       // B0 E1 A1 D2 G2
+            case 6: return [23, 28, 33, 38, 43, 48]   // B0 E1 A1 D2 G2 C3
+            default: return [28, 33, 38, 43]           // E1 A1 D2 G2
+            }
+        }
+        switch stringCount {
+        case 7: return [35, 40, 45, 50, 55, 59, 64]       // B1 ... E4
+        case 8: return [30, 35, 40, 45, 50, 55, 59, 64]   // F#1 ... E4
+        case 9: return [25, 30, 35, 40, 45, 50, 55, 59, 64] // C#1 ... E4
+        default: return [40, 45, 50, 55, 59, 64]          // E2 ... E4
+        }
+    }
+
+    static func noteName(for midi: Int) -> String {
+        let pitch = ((midi % 12) + 12) % 12
+        let octave = midi / 12 - 1
+        return "\(pitchNames[pitch])\(octave)"
+    }
+
+    static func pitchName(for midi: Int) -> String {
+        pitchNames[((midi % 12) + 12) % 12]
+    }
+
+    static func stringNumber(for index: Int, count: Int) -> Int {
+        count - index
+    }
 }
 
 func getChordName(for pitchClasses: Set<Int>) -> String {
@@ -661,6 +732,8 @@ func getChordName(for pitchClasses: Set<Int>) -> String {
 struct ChordsView: View {
     @State private var mode = 0
     @StateObject private var game = GameStore.shared
+    @AppStorage("ToneGlass.InstrumentType") private var instrumentType = "Электрогитара"
+    @AppStorage("ToneGlass.StringCount") private var stringCount = 6
     @State private var selectedFrets: Set<String> = []
     @State private var chordName = "Am"
     @State private var selectedRoot = "C"
@@ -693,18 +766,19 @@ struct ChordsView: View {
         return baseShapes.map { shape in shape.map { $0 < 0 ? -1 : min(24, $0 + shift) } }
     }
     private var currentShape: [Int] { let variants = availableShapes; return variants.isEmpty ? [-1,0,2,2,1,0] : variants[shapeIndex % variants.count] }
+    private var openMIDIs: [Int] { GuitarSetup.openMIDINotes(instrumentType: instrumentType, stringCount: stringCount) }
     private var generatedPitchClasses: Set<Int> {
         Set(selectedFrets.compactMap { key in
             let parts = key.split(separator: "-")
-            guard parts.count == 2, let string = Int(parts[0]), let fret = Int(parts[1]), string < 6 else { return nil }
-            return (guitarOpenMIDINotes[string] + fret) % 12
+            guard parts.count == 2, let string = Int(parts[0]), let fret = Int(parts[1]), openMIDIs.indices.contains(string) else { return nil }
+            return (openMIDIs[string] + fret) % 12
         })
     }
     private var generatedMIDINotes: [Int] {
         selectedFrets.compactMap { key in
             let parts = key.split(separator: "-")
-            guard parts.count == 2, let string = Int(parts[0]), let fret = Int(parts[1]), string < 6 else { return nil }
-            return guitarOpenMIDINotes[string] + fret
+            guard parts.count == 2, let string = Int(parts[0]), let fret = Int(parts[1]), openMIDIs.indices.contains(string) else { return nil }
+            return openMIDIs[string] + fret
         }.sorted()
     }
     var body: some View {
@@ -714,7 +788,7 @@ struct ChordsView: View {
                 Picker("Режим", selection:$mode) { ForEach(0..<3,id:\.self) { Text(modes[$0]).tag($0) } }.pickerStyle(.segmented).padding(.horizontal,18)
                 if mode == 0 {
                     VStack(alignment:.leading,spacing:14) {
-                        Text("Гриф · 6 струн · 24 лада").font(.headline)
+                        Text("Гриф · \(stringCount) струн · 24 лада").font(.headline)
                         FretboardEditor(selectedFrets:$selectedFrets, fretCount:24)
                         HStack { Button("Очистить") { selectedFrets=[] }.buttonStyle(.bordered); Spacer(); Text("Выбрано: \(selectedFrets.count)").foregroundStyle(AppPalette.ice) }
                         Text("Определённый аккорд").font(.caption).foregroundStyle(Color.primary.opacity(0.55))
@@ -790,18 +864,20 @@ struct ChordsView: View {
 struct FretboardEditor: View {
     @Binding var selectedFrets: Set<String>
     var fretCount: Int = 24
-    private let stringNames = ["E", "A", "D", "G", "B", "e"]
+    @AppStorage("ToneGlass.InstrumentType") private var instrumentType = "Электрогитара"
+    @AppStorage("ToneGlass.StringCount") private var stringCount = 6
+    private var openMIDIs: [Int] { GuitarSetup.openMIDINotes(instrumentType: instrumentType, stringCount: stringCount) }
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             VStack(spacing: 0) {
                 HStack(spacing: 0) {
-                    Text(" ").frame(width: 28)
+                    Text(" ").frame(width: 34)
                     ForEach(0...fretCount, id: \.self) { fret in Text("\(fret)").font(.system(size: 9, weight: .medium)).foregroundStyle(Color.primary.opacity(0.65)).frame(width: 36, height: 22) }
                 }
                 VStack(spacing: 0) {
-                    ForEach((0..<6).reversed(), id: \.self) { string in
+                    ForEach(openMIDIs.indices.reversed(), id: \.self) { string in
                         HStack(spacing: 0) {
-                            Text(stringNames[string]).font(.caption2.bold()).foregroundStyle(AppPalette.ice).frame(width: 28)
+                            Text("\(GuitarSetup.stringNumber(for: string, count: stringCount)) · \(GuitarSetup.pitchName(for: openMIDIs[string]))").font(.system(size: 8, weight: .bold)).foregroundStyle(AppPalette.ice).frame(width: 34)
                             ForEach(0...fretCount, id: \.self) { fret in
                                 let id = "\(string)-\(fret)"
                                 Button {
@@ -826,24 +902,29 @@ struct FretboardEditor: View {
 
 struct ChordDiagram: View {
     let frets: [Int]
-    private var positiveFrets: [Int] { frets.filter { $0 > 0 } }
+    @AppStorage("ToneGlass.StringCount") private var stringCount = 6
+    private var displayFrets: [Int] {
+        if stringCount > frets.count { return Array(repeating: -1, count: stringCount - frets.count) + frets }
+        return Array(frets.suffix(stringCount))
+    }
+    private var positiveFrets: [Int] { displayFrets.filter { $0 > 0 } }
     private var baseFret: Int { max(1, positiveFrets.min() ?? 1) }
     var body: some View {
         VStack(spacing: 6) {
             HStack(spacing: 12) {
-                ForEach(0..<6, id: \.self) { i in
-                    Text(frets[i] == -1 ? "×" : frets[i] == 0 ? "○" : "●").font(.title3).foregroundStyle(frets[i] > 0 ? AppPalette.ice : .white.opacity(0.7))
+                ForEach(displayFrets.indices, id: \.self) { i in
+                    Text(displayFrets[i] == -1 ? "×" : displayFrets[i] == 0 ? "○" : "●").font(.title3).foregroundStyle(displayFrets[i] > 0 ? AppPalette.ice : .white.opacity(0.7))
                 }
             }
             if baseFret > 1 { Text("Позиция от \(baseFret)-го лада").font(.caption2).foregroundStyle(AppPalette.ice) }
             ForEach(0..<5, id: \.self) { row in
                 HStack(spacing: 12) {
-                    ForEach(0..<6, id: \.self) { col in
+                    ForEach(displayFrets.indices, id: \.self) { col in
                         ZStack {
                             Rectangle().fill(.white.opacity(row == 0 ? 0.48 : 0.22)).frame(height: row == 0 ? 2 : 1)
-                            if frets[col] > 0 && frets[col] == baseFret + row {
+                            if displayFrets[col] > 0 && displayFrets[col] == baseFret + row {
                                 Circle().fill(AppPalette.ice).frame(width: 17, height: 17)
-                                    .overlay(Text("\(min(4, Array(Set(positiveFrets)).sorted().firstIndex(of: frets[col]) ?? 0) + 1)").font(.system(size: 9, weight: .bold)).foregroundStyle(AppPalette.charcoal))
+                                    .overlay(Text("\(min(4, Array(Set(positiveFrets)).sorted().firstIndex(of: displayFrets[col]) ?? 0) + 1)").font(.system(size: 9, weight: .bold)).foregroundStyle(AppPalette.charcoal))
                             }
                         }.frame(width: 24, height: 22)
                     }
@@ -922,7 +1003,7 @@ final class ChordRecognitionEngine: ObservableObject {
 struct ToolsView: View {
     @AppStorage("ToneGlass.LastSelectedTool") private var selectedTool = ""
     private let tools = [
-        ("Академия","graduationcap.fill","Путь обучения из пяти миров"),
+        ("Академия","graduationcap.fill","Один мир · 10 уроков"),
         ("Визуализатор грифа","guitars.fill","Ноты на всех 24 ладах"),
         ("Редактор табулатур","music.note.list","Создавай и сохраняй табы"),
         ("Каподастр","slider.horizontal.3","Транспонирование аккордов"),
@@ -998,9 +1079,8 @@ struct IslandArtwork: View {
 }
 
 // MARK: - Academy lesson content (World 1)
-// Content is intentionally kept separate from the views so new worlds can be added later.
 private enum AcademyTaskKind: String {
-    case info, listen, play, beat, question
+    case info, listen, play, beat, question, chord, selfCheck
 }
 
 private struct AcademyTask: Identifiable {
@@ -1016,6 +1096,9 @@ private struct AcademyTask: Identifiable {
     var correctChoice: Int = 0
     var hint: String = ""
     var beatCount: Int = 8
+    var bpm: Int = 60
+    var chordPitchClasses: [Int] = []
+    var centsTolerance: Double? = nil
 }
 
 private struct AcademyLesson: Identifiable {
@@ -1026,200 +1109,137 @@ private struct AcademyLesson: Identifiable {
 }
 
 private enum AcademyContent {
+    private static func info(_ id: String, _ title: String, _ text: String, icon: String = "music.note") -> AcademyTask {
+        AcademyTask(id: id, kind: .info, title: title, text: text, icon: icon)
+    }
+
+    private static func play(_ id: String, _ title: String, _ text: String,
+                             notes: [String] = [], hint: String = "",
+                             cents: Double? = nil) -> AcademyTask {
+        AcademyTask(id: id, kind: .play, title: title, text: text, icon: "mic.fill",
+                    expectedNotes: notes, hint: hint, centsTolerance: cents)
+    }
+
+    private static func chord(_ id: String, _ name: String, _ text: String,
+                              pitches: [Int], hint: String = "") -> AcademyTask {
+        AcademyTask(id: id, kind: .chord, title: name, text: text, icon: "guitars.fill",
+                    hint: hint, chordPitchClasses: pitches)
+    }
+
+    private static func beat(_ id: String, _ title: String, _ text: String,
+                             count: Int = 8, bpm: Int = 60, hint: String = "") -> AcademyTask {
+        AcademyTask(id: id, kind: .beat, title: title, text: text, icon: "metronome",
+                    hint: hint, beatCount: count, bpm: bpm)
+    }
+
+    private static func selfCheck(_ id: String, _ title: String, _ text: String) -> AcademyTask {
+        AcademyTask(id: id, kind: .selfCheck, title: title, text: text, icon: "hand.tap.fill")
+    }
+
+    private static func listen(_ id: String, _ title: String, _ text: String, midi: [Int]) -> AcademyTask {
+        AcademyTask(id: id, kind: .listen, title: title, text: text, icon: "ear.fill", referenceMIDIs: midi)
+    }
+
+    private static func question(_ id: String, _ title: String, _ text: String,
+                                 choices: [String], correct: Int) -> AcademyTask {
+        AcademyTask(id: id, kind: .question, title: title, text: text, icon: "checkmark.circle.fill",
+                    choices: choices, correctChoice: correct)
+    }
+
+    // Pitch classes: C=0, C#=1 ... B=11.
+    // Em = E-G-B, Am = A-C-E, E = E-G#-B, A = A-C#-E, D = D-F#-A.
     static let worldOne: [AcademyLesson] = [
-        .init(id: 1, title: "Из чего состоит гитара", tasks: [
-            .init(id:"1-1",kind:.info,title:"Гитара",text:"Гитары бывают разными, но основные части у них устроены похоже.",icon:"guitars.fill",imagePlaceholder:"Изображение 1.1 · Гитара с подписями"),
-            .init(id:"1-2",kind:.info,title:"Три основные части",text:"Корпус создаёт объём звука, гриф нужен для нот, головка держит колки.",icon:"guitar"),
-            .init(id:"1-3",kind:.info,title:"Колки и струны",text:"Колки меняют натяжение струн. Струны звучат, когда ты их дёргаешь.",icon:"tuningfork"),
-            .init(id:"1-4",kind:.question,title:"Проверь себя",text:"За что мы крутим, чтобы настроить струну?",icon:"checkmark.circle.fill",choices:["За колок", "За корпус", "За лад"],correctChoice:0)
+        .init(id: 1, title: "Разминка и настройка", tasks: [
+            play("1-1", "Проверка микрофона", "Прозвони любую струну. Приложение должно уверенно услышать ноту.", hint: "Поднеси микрофон ближе к гитаре и сыграй одну струну отдельно."),
+            play("1-2", "Настрой шестую струну E", "Сыграй открытую шестую струну E2. Добейся отклонения не больше ±10 центов.", notes: ["E2"], hint: "Шестая струна — самая толстая. Цель: E2.", cents: 10),
+            play("1-3", "Настрой пятую и четвёртую", "Сыграй по очереди открытую пятую A2 и четвёртую D3 струны.", notes: ["A2", "D3"], hint: "Порядок: A2, затем D3."),
+            play("1-4", "Настрой три тонкие струны", "Сыграй по очереди третью G3, вторую B3 и первую E4 струны.", notes: ["G3", "B3", "E4"], hint: "Порядок: G3, B3, E4."),
+            play("1-5", "Вся гитара", "Пройди все открытые струны от шестой к первой. Постарайся уложиться в две минуты.", notes: ["E2", "A2", "D3", "G3", "B3", "E4"], hint: "Не торопись: каждая нота должна прозвучать отдельно."),
+            play("1-6", "Паук по шестой струне", "Сыграй на шестой струне лады 1–2–3–4: F, F#, G, G#.", notes: ["F2", "F#2", "G2", "G#2"], hint: "Играй по одной ноте, не перескакивай через лад.")
         ]),
-        .init(id: 2, title: "Как сидеть и держать гитару", tasks: [
-            .init(id:"2-1",kind:.info,title:"Посадка",text:"Сядь ровно. Для правши положи корпус гитары на правую ногу.",icon:"figure.seated.side",imagePlaceholder:"Изображение 1.2 · Как сидеть с гитарой"),
-            .init(id:"2-2",kind:.info,title:"Положение рук",text:"Левая рука находится у грифа, правая — возле звукового отверстия.",icon:"hand.raised.fill"),
-            .init(id:"2-3",kind:.info,title:"Расслабься",text:"Не поднимай плечи и не зажимай корпус. Держи гитару устойчиво.",icon:"figure.mind.and.body")
+        .init(id: 2, title: "Em: чистый звук", tasks: [
+            info("2-1", "Форма Em", "Для Em прижми вторую струну на втором ладу и третью струну на втором ладу. Все шесть струн можно играть."),
+            chord("2-2", "Поставь Em и прозвони", "Поставь Em и сыграй аккорд. Микрофон проверяет, слышны ли ноты E, G и B.", pitches: [4, 7, 11], hint: "Не касайся соседних струн подушечками пальцев."),
+            chord("2-3", "Проверка Em ещё раз", "Сыграй Em ещё раз, прислушиваясь к каждой струне. Микрофон ищет ноты аккорда.", pitches: [4, 7, 11], hint: "Если звук глухой, чуть измени угол пальца."),
+            chord("2-4", "Удержи Em", "Удерживай форму Em и повторно прозвони аккорд.", pitches: [4, 7, 11], hint: "Держи пальцы близко к металлическим порожкам ладов."),
+            selfCheck("2-5", "Пять чистых повторов", "Поставь и сними Em пять раз. После пяти повторов нажми «Готово»."),
+            chord("2-6", "Тихий Em", "Сыграй Em мягким ударом, чтобы аккорд звучал негромко, но ноты оставались различимыми.", pitches: [4, 7, 11], hint: "Слегка коснись струн медиатором; не ударяй сильно.")
         ]),
-        .init(id: 3, title: "Медиатор и первый звук", tasks: [
-            .init(id:"3-1",kind:.info,title:"Как держать медиатор",text:"Держи медиатор легко между большим и указательным пальцами.",icon:"hand.point.up.fill",imagePlaceholder:"Изображение 1.3 · Как держать медиатор"),
-            .init(id:"3-2",kind:.play,title:"Первый звук",text:"Дёрни любую одну струну и дай ей свободно прозвучать.",icon:"mic.fill",hint:"Выбери одну струну и щипни её отдельно."),
-            .init(id:"3-3",kind:.play,title:"Дай звуку прозвучать",text:"Сыграй одну струну и послушай её звучание около двух секунд.",icon:"waveform",hint:"Не глуши струну сразу после щипка.")
+        .init(id: 3, title: "Am: чистый звук", tasks: [
+            info("3-1", "Форма Am", "Для Am поставь пальцы на второй лад четвёртой струны, второй лад третьей и первый лад второй струны. Играй пять струн, начиная с пятой."),
+            chord("3-2", "Поставь Am и прозвони", "Сыграй Am. Микрофон ищет ноты A, C и E.", pitches: [9, 0, 4], hint: "Не задевай шестую струну."),
+            chord("3-3", "Проверка Am", "Повтори аккорд и следи, чтобы пальцы не приглушали соседние струны.", pitches: [9, 0, 4], hint: "Прижимай струны кончиками пальцев."),
+            chord("3-4", "Удержи Am", "Сохрани форму Am и сыграй аккорд ещё раз.", pitches: [9, 0, 4], hint: "Не меняй положение пальцев во время удара."),
+            selfCheck("3-5", "Пять чистых повторов", "Поставь и сними Am пять раз. После пяти повторов нажми «Готово»."),
+            question("3-6", "Em или Am?", "Какая нота входит в Am, но не входит в Em?", choices: ["C", "G", "B"], correct: 0)
         ]),
-        .init(id: 4, title: "Названия струн", tasks: [
-            .init(id:"4-1",kind:.info,title:"Нумерация",text:"Струн шесть. Считаем снизу вверх: самая тонкая струна — первая.",icon:"list.number"),
-            .init(id:"4-2",kind:.info,title:"Названия",text:"От шестой к первой: E, A, D, G, B, E. Запомни этот порядок.",icon:"textformat.abc"),
-            .init(id:"4-3",kind:.listen,title:"Послушай две E",text:"Сравни звучание толстой шестой и тонкой первой струны.",icon:"ear.fill",referenceMIDIs:[40,64]),
-            .init(id:"4-4",kind:.question,title:"Проверь себя",text:"Какая струна самая толстая?",icon:"checkmark.circle.fill",choices:["Первая", "Третья", "Шестая"],correctChoice:2)
+        .init(id: 4, title: "Смена Em ↔ Am", tasks: [
+            selfCheck("4-1", "Смена без звука", "Переставь пальцы Em → Am → Em десять раз без ударов по струнам. Затем нажми «Готово»."),
+            chord("4-2", "Em на четыре доли", "Сыграй Em и проверь, что все три ноты аккорда звучат чисто.", pitches: [4, 7, 11], hint: "Считай: раз, два, три, четыре."),
+            chord("4-3", "Am на четыре доли", "Сыграй Am и проверь, что все три ноты аккорда звучат чисто.", pitches: [9, 0, 4], hint: "Начинай удар с пятой струны."),
+            beat("4-4", "Смена на две доли", "Чередуй Em и Am, меняя аккорд каждые две доли. Метроном — 60 BPM.", count: 8, bpm: 60, hint: "Готовь пальцы к следующему аккорду заранее."),
+            beat("4-5", "Смена на одну долю", "Чередуй Em и Am, меняя аккорд на каждую долю. Метроном — 60 BPM.", count: 8, bpm: 60),
+            selfCheck("4-6", "Двадцать чистых смен", "Сделай двадцать смен Em ↔ Am за минуту. Счётчик времени и чистоты здесь — твоя самопроверка.")
         ]),
-        .init(id: 5, title: "Тюнер: одна струна", tasks: [
-            .init(id:"5-1",kind:.info,title:"Зачем настраивать",text:"Настройка помогает струнам звучать на правильной высоте.",icon:"tuningfork"),
-            .init(id:"5-2",kind:.info,title:"Как читать тюнер",text:"Стрелка слева означает низко, справа — высоко. Центр — строй.",icon:"gauge"),
-            .init(id:"5-3",kind:.play,title:"Настрой шестую струну",text:"Сыграй открытую шестую струну. Цель — E2, стрелка должна быть по центру.",icon:"mic.fill",expectedNotes:["E2"],hint:"Проверь, что играешь именно шестую открытую струну E2."),
-            .init(id:"5-4",kind:.question,title:"Проверь себя",text:"Стрелка тюнера слева от центра. Что это значит?",icon:"checkmark.circle.fill",choices:["Струна звучит ниже цели", "Струна звучит выше цели", "Струна уже настроена"],correctChoice:0)
+        .init(id: 5, title: "Аккорд E (мажор)", tasks: [
+            info("5-1", "Чем E отличается от Em", "В E третья струна зажимается на первом ладу: вместо G звучит G#. Остальные ноты — E и B."),
+            chord("5-2", "Поставь E", "Сыграй E major. Микрофон ищет E, G# и B.", pitches: [4, 8, 11], hint: "Добавь палец на третью струну, первый лад."),
+            chord("5-3", "Сравни Em и E", "Сначала сыграй Em, затем E. Главное отличие — G в Em и G# в E.", pitches: [4, 8, 11], hint: "Проверь, что третья струна зажата на первом ладу."),
+            selfCheck("5-4", "Смена Em → E", "Переключись между Em и E десять раз. Меняется положение одного пальца."),
+            selfCheck("5-5", "Смена Am → E", "Переключись между Am и E десять раз. После выполнения нажми «Готово»."),
+            beat("5-6", "Цепочка Am–E–Em", "Сыграй Am, затем E, затем Em. Держи каждый аккорд четыре доли под метроном 60 BPM.", count: 12, bpm: 60)
         ]),
-        .init(id: 6, title: "Настраиваем все струны", tasks: [
-            .init(id:"6-1",kind:.info,title:"Порядок настройки",text:"Иди от толстой струны к тонкой: E, A, D, G, B, E.",icon:"arrow.down.to.line"),
-            .init(id:"6-2",kind:.play,title:"Пятая струна",text:"Сыграй открытую пятую струну A2.",icon:"mic.fill",expectedNotes:["A2"],hint:"Пятая струна — A2."),
-            .init(id:"6-3",kind:.play,title:"Четвёртая струна",text:"Сыграй открытую четвёртую струну D3.",icon:"mic.fill",expectedNotes:["D3"],hint:"Четвёртая струна — D3."),
-            .init(id:"6-4",kind:.play,title:"Третья струна",text:"Сыграй открытую третью струну G3.",icon:"mic.fill",expectedNotes:["G3"],hint:"Третья струна — G3."),
-            .init(id:"6-5",kind:.play,title:"Вторая струна",text:"Сыграй открытую вторую струну B3.",icon:"mic.fill",expectedNotes:["B3"],hint:"Вторая струна — B3."),
-            .init(id:"6-6",kind:.play,title:"Первая струна",text:"Сыграй открытую первую струну E4.",icon:"mic.fill",expectedNotes:["E4"],hint:"Первая струна — E4.")
+        .init(id: 6, title: "Аккорд A (мажор)", tasks: [
+            info("6-1", "Форма A", "В A major звучат ноты A, C# и E. Обычно играют пять струн, начиная с пятой."),
+            chord("6-2", "Поставь A", "Сыграй A major. Микрофон ищет A, C# и E.", pitches: [9, 1, 4], hint: "Следи, чтобы вторая струна не заглушалась соседними пальцами."),
+            chord("6-3", "Смена E → A", "Сыграй E, затем переставь пальцы и сыграй A.", pitches: [9, 1, 4], hint: "Начинай с формы E и перенеси её на одну струну ниже."),
+            chord("6-4", "Смена Am → A", "Переключись с Am на A major. Отличается одна нота: C становится C#.", pitches: [9, 1, 4], hint: "Подними или переставь палец так, чтобы C# звучала чисто."),
+            beat("6-5", "Цепочка E–A–Am", "Играй E, A и Am по четыре доли на каждый аккорд. Метроном — 60 BPM.", count: 12, bpm: 60),
+            selfCheck("6-6", "E–A–Am–Em по команде", "Поставь по очереди E, A, Am и Em. На каждый аккорд отведи до трёх секунд. Повтори цикл дважды.")
         ]),
-        .init(id: 7, title: "Открытые струны 1 и 2", tasks: [
-            .init(id:"7-1",kind:.info,title:"Открытая струна",text:"Открытая струна звучит, когда ты не прижимаешь её пальцами.",icon:"hand.tap.fill"),
-            .init(id:"7-2",kind:.listen,title:"Первая струна E",text:"Послушай звучание открытой первой струны.",icon:"ear.fill",referenceMIDIs:[64]),
-            .init(id:"7-3",kind:.play,title:"Сыграй E4",text:"Сыграй открытую первую струну.",icon:"mic.fill",expectedNotes:["E4"],hint:"Не прижимай струну к ладу."),
-            .init(id:"7-4",kind:.listen,title:"Вторая струна B",text:"Послушай звучание открытой второй струны.",icon:"ear.fill",referenceMIDIs:[59]),
-            .init(id:"7-5",kind:.play,title:"Сыграй B3",text:"Сыграй открытую вторую струну.",icon:"mic.fill",expectedNotes:["B3"],hint:"Вторая струна — B3."),
-            .init(id:"7-6",kind:.play,title:"Чередуй струны",text:"Сыграй сначала первую, затем вторую струну.",icon:"mic.fill",expectedNotes:["E4","B3"],hint:"Последовательность: E4, затем B3.")
+        .init(id: 7, title: "Аккорд D", tasks: [
+            info("7-1", "Форма D", "В D major звучат ноты D, F# и A. Играй четыре тонкие струны, не задевая шестую и пятую."),
+            chord("7-2", "Поставь D", "Сыграй D major. Микрофон ищет D, F# и A.", pitches: [2, 6, 9], hint: "Начинай движение правой руки с четвёртой струны."),
+            chord("7-3", "Проверка басовых струн", "Сыграй D, начиная с четвёртой струны. Не проводи медиатором по пятой и шестой.", pitches: [2, 6, 9], hint: "Положи большой палец правой руки рядом с шестой струной, чтобы контролировать движение."),
+            selfCheck("7-4", "Смена A → D", "Переключись между A и D десять раз, стараясь не задевать лишние струны."),
+            selfCheck("7-5", "Смена Em → D", "Переключись между Em и D десять раз. После выполнения нажми «Готово»."),
+            beat("7-6", "Цепочка Em–A–D", "Играй Em, A и D по четыре доли. Метроном — 60 BPM.", count: 12, bpm: 60)
         ]),
-        .init(id: 8, title: "Открытые струны 3 и 4", tasks: [
-            .init(id:"8-1",kind:.listen,title:"Третья струна G",text:"Послушай открытую третью струну.",icon:"ear.fill",referenceMIDIs:[55]),
-            .init(id:"8-2",kind:.play,title:"Сыграй G3",text:"Сыграй открытую третью струну.",icon:"mic.fill",expectedNotes:["G3"],hint:"Третья струна — G3."),
-            .init(id:"8-3",kind:.listen,title:"Четвёртая струна D",text:"Послушай открытую четвёртую струну.",icon:"ear.fill",referenceMIDIs:[50]),
-            .init(id:"8-4",kind:.play,title:"Сыграй D3",text:"Сыграй открытую четвёртую струну.",icon:"mic.fill",expectedNotes:["D3"],hint:"Четвёртая струна — D3."),
-            .init(id:"8-5",kind:.play,title:"Пройди по струнам",text:"Сыграй струны по порядку: четвёртая, третья, вторая, первая.",icon:"mic.fill",expectedNotes:["D3","G3","B3","E4"],hint:"Порядок: D3, G3, B3, E4.")
+        .init(id: 8, title: "Первый бой", tasks: [
+            info("8-1", "Удар вниз", "Начни с ровных ударов вниз по Em. Считай четыре доли в каждом такте."),
+            beat("8-2", "Удары вниз на долю", "Играй Em ударами вниз, по одному на каждую долю. Метроном — 60 BPM.", count: 8, bpm: 60),
+            beat("8-3", "Вниз-вверх", "Чередуй движения вниз и вверх: «раз-и, два-и». Метроном — 60 BPM.", count: 8, bpm: 60),
+            info("8-4", "Бой «четвёрка»", "Рисунок: вниз, вниз-вверх, вверх-вниз-вверх. Сначала отработай движение на приглушённых струнах."),
+            beat("8-5", "Бой «четвёрка» на Em", "Сыграй бой на Em восемь тактов под метроном 60 BPM.", count: 32, bpm: 60),
+            beat("8-6", "Бой на двух аккордах", "Чередуй Em и Am, меняя аккорд каждые два такта. Начни с 60 BPM.", count: 32, bpm: 60),
+            beat("8-7", "Ускорение до 80 BPM", "Повтори ровный бой на Em при 80 BPM.", count: 16, bpm: 80)
         ]),
-        .init(id: 9, title: "Открытые струны 5 и 6", tasks: [
-            .init(id:"9-1",kind:.listen,title:"Пятая струна A",text:"Послушай открытую пятую струну.",icon:"ear.fill",referenceMIDIs:[45]),
-            .init(id:"9-2",kind:.play,title:"Сыграй A2",text:"Сыграй открытую пятую струну.",icon:"mic.fill",expectedNotes:["A2"],hint:"Пятая струна — A2."),
-            .init(id:"9-3",kind:.listen,title:"Шестая струна E",text:"Послушай открытую шестую струну.",icon:"ear.fill",referenceMIDIs:[40]),
-            .init(id:"9-4",kind:.play,title:"Сыграй E2",text:"Сыграй открытую шестую струну.",icon:"mic.fill",expectedNotes:["E2"],hint:"Шестая струна — E2."),
-            .init(id:"9-5",kind:.play,title:"Три толстые струны",text:"Сыграй шестую, пятую и четвёртую струны по очереди.",icon:"mic.fill",expectedNotes:["E2","A2","D3"],hint:"Порядок: E2, A2, D3.")
+        .init(id: 9, title: "Первая песня", tasks: [
+            info("9-1", "Схема куплета", "Куплет: Am–E–Am–E. Каждый аккорд держи четыре доли."),
+            listen("9-2", "Послушай аккорды", "Послушай последовательность аккордов и запомни её движение.", midi: [45, 52, 57, 61, 40, 47, 52, 56]),
+            beat("9-3", "Аккорды без боя", "Сыграй Am–E–Am–E, удерживая каждый аккорд четыре доли. Метроном — 60 BPM.", count: 16, bpm: 60),
+            beat("9-4", "Добавь бой", "Сыграй схему куплета боем «четвёрка».", count: 16, bpm: 60),
+            beat("9-5", "Под метроном 70 BPM", "Сыграй 16 тактов без остановки под метроном 70 BPM.", count: 32, bpm: 70),
+            info("9-6", "Проигрыш", "Отработай вступление из знакомых аккордов, оставляя короткие паузы между фразами."),
+            info("9-7", "Куплет и припев", "Куплет: Am–E–Am–E. Припев: Em–A–D–Em. Соедини части без остановки.")
         ]),
-        .init(id: 10, title: "Босс: все струны", tasks: [
-            .init(id:"10-1",kind:.info,title:"Финальное испытание",text:"Сыграй все шесть открытых струн подряд. Подсказок в испытании не будет.",icon:"crown.fill"),
-            .init(id:"10-2",kind:.play,title:"От толстой к тонкой",text:"Сыграй струны от шестой к первой.",icon:"mic.fill",expectedNotes:["E2","A2","D3","G3","B3","E4"],hint:"Порядок: E2, A2, D3, G3, B3, E4."),
-            .init(id:"10-3",kind:.play,title:"От тонкой к толстой",text:"Сыграй струны от первой к шестой.",icon:"mic.fill",expectedNotes:["E4","B3","G3","D3","A2","E2"],hint:"Порядок: E4, B3, G3, D3, A2, E2."),
-            .init(id:"10-4",kind:.play,title:"Три струны на слух",text:"Сыграй три струны, которые приложение покажет по очереди.",icon:"mic.fill",expectedNotes:["A2","D3","B3"],hint:"Слушай и повторяй каждую ноту по очереди.")
+        .init(id: 10, title: "Босс: мини-выступление", tasks: [
+            .init(id: "10-1", kind: .info, title: "Финальное испытание", text: "Пройди все этапы мини-выступления. Цель — набрать не менее 70%.", icon: "crown.fill"),
+            play("10-2", "Настрой гитару", "Проверь строй открытых струн E2, A2, D3, G3, B3, E4.", notes: ["E2", "A2", "D3", "G3", "B3", "E4"], hint: "Используй тюнер и проверь каждую струну."),
+            selfCheck("10-3", "Разминка Em ↔ Am", "Сделай двадцать смен Em ↔ Am под счёт 60 BPM."),
+            chord("10-4", "Аккорд E", "Поставь E major. Микрофон ищет E, G# и B.", pitches: [4, 8, 11]),
+            chord("10-5", "Аккорд A", "Поставь A major. Микрофон ищет A, C# и E.", pitches: [9, 1, 4]),
+            chord("10-6", "Аккорд D", "Поставь D major. Микрофон ищет D, F# и A.", pitches: [2, 6, 9]),
+            chord("10-7", "Аккорд Em", "Поставь Em. Микрофон ищет E, G и B.", pitches: [4, 7, 11]),
+            chord("10-8", "Аккорд Am", "Поставь Am. Микрофон ищет A, C и E.", pitches: [9, 0, 4]),
+            beat("10-9", "Куплет и припев", "Сыграй куплет Am–E–Am–E, затем припев Em–A–D–Em при 70 BPM.", count: 32, bpm: 70),
+            selfCheck("10-10", "Вся песня без остановок", "Сыграй куплет и припев подряд. После выступления нажми «Готово» для завершения босса.")
         ], isBoss: true)
     ]
 
-    static func task(_ id: String, _ kind: AcademyTaskKind, _ title: String, _ text: String,
-                     icon: String = "music.note", image: String? = nil, notes: [String] = [], midi: [Int] = [],
-                     choices: [String] = [], correct: Int = 0, hint: String = "", beats: Int = 8) -> AcademyTask {
-        AcademyTask(id: id, kind: kind, title: title, text: text, icon: icon, imagePlaceholder: image,
-                    referenceMIDIs: midi, expectedNotes: notes, choices: choices,
-                    correctChoice: correct, hint: hint, beatCount: beats)
-    }
-
-    static let worldTwo: [AcademyLesson] = [
-        .init(id:1,title:"Лады и пальцы",tasks:[
-            task("2-1-1",.info,"Что такое лад","Лады — металлические полоски на грифе. Нажимай струну между ними.",icon:"rectangle.split.3x1"),
-            task("2-1-2",.info,"Номера пальцев","Указательный — 1, средний — 2, безымянный — 3, мизинец — 4.",icon:"hand.point.up.left.fill"),
-            task("2-1-3",.info,"Считаем лады","Первый лад находится ближе всего к головке грифа.",icon:"number"),
-            task("2-1-4",.question,"Проверь себя","Каким пальцем обычно прижимают ноту на втором ладу в простом упражнении?",icon:"checkmark.circle.fill",choices:["Указательным","Средним","Мизинцем"],correct:1)
-        ]),
-        .init(id:2,title:"Как прижимать струну",tasks:[
-            task("2-2-1",.info,"Кончик пальца","Прижимай струну кончиком пальца рядом с металлическим ладом.",icon:"hand.point.up.fill",image:"Изображение 2.2 · Как прижимать струну"),
-            task("2-2-2",.info,"Избегай дребезга","Не ставь палец далеко от лада и не заваливай его на соседние струны.",icon:"hand.raised.fill"),
-            task("2-2-3",.listen,"Чисто и с дребезгом","Послушай разницу между чистой нотой и дребезжащей струной.",icon:"ear.fill",midi:[64,63]),
-            task("2-2-4",.play,"Первая струна, первый лад","Прижми первую струну на первом ладу и сыграй её.",icon:"mic.fill",notes:["F4"],hint:"Поставь указательный палец сразу за первым ладом."),
-            task("2-2-5",.play,"Повтори чисто","Сыграй F ещё раз, не касаясь соседних струн.",icon:"mic.fill",notes:["F4"],hint:"Нажми кончиком пальца чуть сильнее и ближе к порожку лада.")
-        ]),
-        .init(id:3,title:"Первая нота F",tasks:[
-            task("2-3-1",.info,"Нота F","Первая струна на первом ладу звучит как F.",icon:"music.note"),
-            task("2-3-2",.listen,"Послушай F","Запомни звучание ноты F на первой струне.",icon:"ear.fill",midi:[65]),
-            task("2-3-3",.play,"Сыграй F","Прижми первую струну на первом ладу.",icon:"mic.fill",notes:["F4"],hint:"Проверь, что играешь первую струну."),
-            task("2-3-4",.play,"E, затем F","Сыграй открытую первую струну, затем F.",icon:"mic.fill",notes:["E4","F4"],hint:"Сначала E открытая, потом F на первом ладу."),
-            task("2-3-5",.play,"F, затем E","Повтори последовательность в обратном порядке.",icon:"mic.fill",notes:["F4","E4"],hint:"Начни с прижатой ноты F.")
-        ]),
-        .init(id:4,title:"Три ноты на первой струне",tasks:[
-            task("2-4-1",.info,"E, F и G","На первой струне: E открытая, F на первом ладу, G на третьем.",icon:"list.number"),
-            task("2-4-2",.listen,"Послушай три ноты","Услышь, как высота постепенно повышается.",icon:"ear.fill",midi:[64,65,67]),
-            task("2-4-3",.play,"Сыграй G","Прижми первую струну на третьем ладу.",icon:"mic.fill",notes:["G4"],hint:"Считай лады от головки грифа."),
-            task("2-4-4",.play,"E, F, G","Сыграй три ноты по порядку.",icon:"mic.fill",notes:["E4","F4","G4"],hint:"Открытая, первый лад, третий лад."),
-            task("2-4-5",.play,"G, F, E","Сыграй те же ноты в обратном порядке.",icon:"mic.fill",notes:["G4","F4","E4"],hint:"Начни с третьего лада.")
-        ]),
-        .init(id:5,title:"Три ноты на второй струне",tasks:[
-            task("2-5-1",.info,"B, C и D","На второй струне: B открытая, C на первом ладу, D на третьем.",icon:"music.note"),
-            task("2-5-2",.listen,"Послушай B, C, D","Запомни звучание трёх соседних нот.",icon:"ear.fill",midi:[59,60,62]),
-            task("2-5-3",.play,"B, C, D","Сыграй ноты на второй струне по порядку.",icon:"mic.fill",notes:["B3","C4","D4"],hint:"Открытая струна, первый и третий лады."),
-            task("2-5-4",.play,"D, C, B","Повтори последовательность наоборот.",icon:"mic.fill",notes:["D4","C4","B3"],hint:"Начни с третьего лада второй струны."),
-            task("2-5-5",.play,"Повтори за приложением","Сыграй C, D, B.",icon:"mic.fill",notes:["C4","D4","B3"],hint:"Слушай каждую ноту перед повтором.")
-        ]),
-        .init(id:6,title:"Две струны",tasks:[
-            task("2-6-1",.info,"Переход между струнами","После ноты на первой струне перенеси правую руку ко второй струне.",icon:"arrow.left.arrow.right"),
-            task("2-6-2",.play,"E и B","Сыграй открытую первую, затем открытую вторую струну.",icon:"mic.fill",notes:["E4","B3"],hint:"Первая струна тоньше второй."),
-            task("2-6-3",.play,"F и C","Сыграй F на первой струне и C на второй.",icon:"mic.fill",notes:["F4","C4"],hint:"Обе ноты находятся на первом ладу."),
-            task("2-6-4",.play,"G и D","Сыграй G на первой струне и D на второй.",icon:"mic.fill",notes:["G4","D4"],hint:"Обе ноты находятся на третьем ладу."),
-            task("2-6-5",.play,"Чередуй струны","Сыграй E, F, B, C.",icon:"mic.fill",notes:["E4","F4","B3","C4"],hint:"Не торопись при переходе между струнами.")
-        ]),
-        .init(id:7,title:"Ровный ритм",tasks:[
-            task("2-7-1",.info,"Что делает метроном","Метроном помогает играть равномерно и не ускоряться.",icon:"metronome"),
-            task("2-7-2",.listen,"Темп 60 BPM","Послушай ровные удары метронома.",icon:"ear.fill",midi:[76,76,76,76]),
-            task("2-7-3",.beat,"Открытая E — 8 ударов","Играй первую открытую струну вместе с восемью ударами.",icon:"metronome",beats:8,hint:"Начинай ноту одновременно с каждым ударом."),
-            task("2-7-4",.beat,"Нота F — 8 ударов","Играй F на первом ладу в темпе метронома.",icon:"metronome",beats:8,hint:"Сохраняй одинаковые интервалы между ударами."),
-            task("2-7-5",.beat,"Чередуй E и F","Меняй открытую E и F на каждый удар.",icon:"metronome",beats:8,hint:"Меняй положение пальца, не сбивая пульс.")
-        ]),
-        .init(id:8,title:"Первая мелодия",tasks:[
-            task("2-8-1",.info,"Мелодия","Мелодия — это последовательность отдельных нот, сыгранных по порядку.",icon:"music.note.list"),
-            task("2-8-2",.listen,"Послушай мелодию","Услышь движение E, F, G, F, E.",icon:"ear.fill",midi:[64,65,67,65,64]),
-            task("2-8-3",.play,"Сыграй мелодию","Повтори E, F, G, F, E на первой струне.",icon:"mic.fill",notes:["E4","F4","G4","F4","E4"],hint:"Сначала сыграй медленно."),
-            task("2-8-4",.beat,"Мелодия под метроном","Повтори ту же мелодию под ровный пульс.",icon:"metronome",beats:8,hint:"Сосредоточься на ровном темпе.")
-        ]),
-        .init(id:9,title:"Мелодия из четырёх нот",tasks:[
-            task("2-9-1",.info,"Добавляем D","Нота D находится на третьем ладу второй струны.",icon:"plus.circle.fill"),
-            task("2-9-2",.listen,"Послушай фразу","Услышь короткую мелодию из нот E, F, G и D.",icon:"ear.fill",midi:[64,65,67,62]),
-            task("2-9-3",.play,"Первые четыре ноты","Сыграй E, F, G, D.",icon:"mic.fill",notes:["E4","F4","G4","D4"],hint:"D играется на второй струне."),
-            task("2-9-4",.play,"Вторая фраза","Повтори D, G, F, E.",icon:"mic.fill",notes:["D4","G4","F4","E4"],hint:"Не спеши при переходе на вторую струну."),
-            task("2-9-5",.play,"Вся мелодия","Соедини обе фразы без остановки.",icon:"mic.fill",notes:["E4","F4","G4","D4","D4","G4","F4","E4"],hint:"Сначала отработай каждую фразу отдельно.")
-        ]),
-        .init(id:10,title:"Босс: мелодия на слух",tasks:[
-            task("2-10-1",.listen,"Слушай внимательно","Послушай короткую мелодию два раза. Подсказок не будет.",icon:"ear.fill",midi:[64,65,67,65,62,64]),
-            task("2-10-2",.play,"Повтори на слух","Сыграй услышанную последовательность.",icon:"crown.fill",notes:["E4","F4","G4","F4","D4","E4"]),
-            task("2-10-3",.beat,"Сыграй в темпе","Повтори мелодию под метроном без остановки.",icon:"metronome",beats:8)
-        ],isBoss:true)
-    ]
-
-    static let worldThree: [AcademyLesson] = [
-        .init(id:1,title:"Третья струна",tasks:[task("3-1-1",.info,"G и A","Третья струна звучит как G открытая, A — на втором ладу.",icon:"music.note"),task("3-1-2",.listen,"Послушай G и A","Сравни открытую струну и ноту на втором ладу.",icon:"ear.fill",midi:[55,57]),task("3-1-3",.play,"Сыграй G","Сыграй открытую третью струну.",icon:"mic.fill",notes:["G3"]),task("3-1-4",.play,"Сыграй A","Прижми третью струну на втором ладу.",icon:"mic.fill",notes:["A3"]),task("3-1-5",.play,"G, A, G","Чередуй открытую струну и второй лад.",icon:"mic.fill",notes:["G3","A3","G3"])]),
-        .init(id:2,title:"Четвёртая струна",tasks:[task("3-2-1",.info,"D, E и F","Четвёртая струна: D открытая, E на втором ладу, F на третьем.",icon:"music.note"),task("3-2-2",.listen,"Послушай D, E, F","Услышь три ноты четвёртой струны.",icon:"ear.fill",midi:[50,52,53]),task("3-2-3",.play,"D, E, F","Сыграй ноты по возрастанию.",icon:"mic.fill",notes:["D3","E3","F3"]),task("3-2-4",.play,"F, E, D","Сыграй ноты в обратном порядке.",icon:"mic.fill",notes:["F3","E3","D3"]),task("3-2-5",.play,"Повтори фразу","Повтори D, F, E, D.",icon:"mic.fill",notes:["D3","F3","E3","D3"])]),
-        .init(id:3,title:"Переходы между струнами",tasks:[task("3-3-1",.info,"Соседние струны","Меняй струну небольшим движением правой руки, не задевая соседние.",icon:"arrow.left.arrow.right"),task("3-3-2",.play,"D и G","Сыграй открытую четвёртую и открытую третью струну.",icon:"mic.fill",notes:["D3","G3"]),task("3-3-3",.play,"E и A","Сыграй E на четвёртой и A на пятой струне.",icon:"mic.fill",notes:["E3","A2"]),task("3-3-4",.play,"F, B, D, G","Повтори ноты по очереди на разных струнах.",icon:"mic.fill",notes:["F3","B3","D3","G3"])]),
-        .init(id:4,title:"Пятая струна",tasks:[task("3-4-1",.info,"A, B и C","Пятая струна: A открытая, B на втором ладу, C на третьем.",icon:"music.note"),task("3-4-2",.listen,"Послушай A, B, C","Запомни звучание нот пятой струны.",icon:"ear.fill",midi:[45,47,48]),task("3-4-3",.play,"A, B, C","Сыграй ноты по порядку.",icon:"mic.fill",notes:["A2","B2","C3"]),task("3-4-4",.play,"C, B, A","Повтори в обратном порядке.",icon:"mic.fill",notes:["C3","B2","A2"])]),
-        .init(id:5,title:"Шестая струна",tasks:[task("3-5-1",.info,"E, F и G","Шестая струна: E открытая, F на первом ладу, G на третьем.",icon:"music.note"),task("3-5-2",.listen,"Послушай E, F, G","Услышь три ноты самой толстой струны.",icon:"ear.fill",midi:[40,41,43]),task("3-5-3",.play,"E, F, G","Сыграй ноты по возрастанию.",icon:"mic.fill",notes:["E2","F2","G2"]),task("3-5-4",.play,"G, F, E","Сыграй ноты обратно.",icon:"mic.fill",notes:["G2","F2","E2"])]),
-        .init(id:6,title:"Читаем табулатуру",tasks:[task("3-6-1",.info,"Шесть линий","Каждая линия табулатуры обозначает одну струну гитары.",icon:"text.alignleft"),task("3-6-2",.info,"Цифры и ноль","Цифра показывает лад, а 0 означает открытую струну.",icon:"number"),task("3-6-3",.info,"Слева направо","Ноты табулатуры читают слева направо.",icon:"arrow.right"),task("3-6-4",.play,"Сыграй таб из трёх нот","Повтори ноты E, F, G по подсказанной табулатуре.",icon:"mic.fill",notes:["E4","F4","G4"]),task("3-6-5",.question,"Проверь себя","Что означает цифра 3 на линии второй струны?",icon:"checkmark.circle.fill",choices:["Третий лад второй струны","Третью струну","Три удара"],correct:0)]),
-        .init(id:7,title:"Играем по табам",tasks:[task("3-7-1",.info,"Следуй за цифрами","Сначала найди нужную струну, затем прижми указанный лад.",icon:"text.alignleft"),task("3-7-2",.play,"Таб из четырёх нот","Сыграй E, F, G, F.",icon:"mic.fill",notes:["E4","F4","G4","F4"]),task("3-7-3",.play,"Таб из шести нот","Сыграй E, F, G, A, G, F.",icon:"mic.fill",notes:["E4","F4","G4","A4","G4","F4"]),task("3-7-4",.play,"Таб из восьми нот","Повтори длинную последовательность без остановки.",icon:"mic.fill",notes:["E4","F4","G4","A4","G4","F4","E4","D4"])]),
-        .init(id:8,title:"Длинные и короткие ноты",tasks:[task("3-8-1",.info,"Длительность","Ноты могут звучать дольше или короче, сохраняя общий ритм.",icon:"clock"),task("3-8-2",.listen,"Сравни длительности","Послушай длинную ноту и две короткие.",icon:"ear.fill",midi:[64,64,64]),task("3-8-3",.beat,"Одна длинная и две короткие","Сыграй рисунок под метроном.",icon:"metronome",beats:6),task("3-8-4",.beat,"Чередуй длительности","Повтори ритмический рисунок два раза.",icon:"metronome",beats:8)]),
-        .init(id:9,title:"Ода к радости: первая часть",tasks:[task("3-9-1",.info,"Знакомая мелодия","Разберём простую мелодию по коротким фразам.",icon:"music.note.list"),task("3-9-2",.listen,"Послушай фразу","Сначала послушай пример первой части.",icon:"ear.fill",midi:[64,64,65,67,67,65,64,62]),task("3-9-3",.play,"Первые четыре ноты","Сыграй E, E, F, G.",icon:"mic.fill",notes:["E4","E4","F4","G4"]),task("3-9-4",.play,"Вторые четыре ноты","Сыграй G, F, E, D.",icon:"mic.fill",notes:["G4","F4","E4","D4"]),task("3-9-5",.beat,"Вся первая часть","Соедини обе фразы под метроном.",icon:"metronome",beats:8)]),
-        .init(id:10,title:"Босс: Ода к радости",tasks:[task("3-10-1",.play,"Первая часть","Сыграй первую часть мелодии целиком.",icon:"crown.fill",notes:["E4","E4","F4","G4","G4","F4","E4","D4"]),task("3-10-2",.play,"Вторая часть","Продолжи мелодию по слуху.",icon:"mic.fill",notes:["D4","D4","E4","E4","E4","E4"]),task("3-10-3",.beat,"Вся мелодия","Сыграй обе части под метроном.",icon:"metronome",beats:12)],isBoss:true)
-    ]
-
-    static let worldFour: [AcademyLesson] = [
-        .init(id:1,title:"Что такое аккорд",tasks:[task("4-1-1",.info,"Несколько нот вместе","Аккорд — это несколько разных нот, звучащих одновременно.",icon:"square.stack.3d.up.fill"),task("4-1-2",.info,"Читаем диаграмму","Вертикальные линии — струны, горизонтальные — лады, точки — пальцы.",icon:"grid"),task("4-1-3",.listen,"Мелодия и аккорд","Послушай отдельные ноты, а затем несколько нот вместе.",icon:"ear.fill",midi:[64,67,71]),task("4-1-4",.question,"Проверь себя","Сколько нот обычно звучит в аккорде?",icon:"checkmark.circle.fill",choices:["Одна","Несколько","Ни одной"],correct:1)]),
-        .init(id:2,title:"Аккорд Em",tasks:[task("4-2-1",.info,"Форма Em","Em использует два пальца на соседних струнах второго лада.",icon:"hand.point.up.fill"),task("4-2-2",.play,"Зажми Em","Поставь пальцы и сыграй аккорд.",icon:"mic.fill",hint:"Пальцы должны стоять кончиками, не касаясь соседних струн."),task("4-2-3",.play,"Все шесть струн","Проведи по всем струнам и проверь, что каждая звучит.",icon:"mic.fill",hint:"Ослабь лишнее напряжение в кисти."),task("4-2-4",.play,"Удержи Em","Сохрани форму аккорда и сыграй его ещё раз.",icon:"mic.fill",hint:"Не меняй положение пальцев между ударами.")]),
-        .init(id:3,title:"Аккорд Am",tasks:[task("4-3-1",.info,"Форма Am","Am использует три пальца на первых трёх струнах в районе первого и второго ладов.",icon:"hand.point.up.fill"),task("4-3-2",.play,"Зажми Am","Поставь три пальца и сыграй аккорд.",icon:"mic.fill",hint:"Не задевай шестую струну."),task("4-3-3",.play,"Пять струн","Сыграй пять нижних струн, не задевая шестую.",icon:"mic.fill",hint:"Начинай удар с пятой струны."),task("4-3-4",.play,"Удержи Am","Сохрани аккорд и повтори звучание.",icon:"mic.fill")]),
-        .init(id:4,title:"Смена Em и Am",tasks:[task("4-4-1",.info,"Меняем аккорд","Сначала поставь общий палец, затем добавь остальные.",icon:"arrow.left.arrow.right"),task("4-4-2",.play,"Em","Сыграй аккорд Em.",icon:"mic.fill"),task("4-4-3",.play,"Am","Переставь пальцы и сыграй Am.",icon:"mic.fill"),task("4-4-4",.play,"Em, Am, Em","Чередуй два знакомых аккорда.",icon:"mic.fill"),task("4-4-5",.beat,"Em и Am в ритме","Играй по четыре ровных удара на каждый аккорд.",icon:"metronome",beats:8)]),
-        .init(id:5,title:"Бой: один удар",tasks:[task("4-5-1",.info,"Удар вниз","Бой — это ритмичные движения руки по струнам.",icon:"arrow.down"),task("4-5-2",.listen,"Послушай удар","Услышь один ровный удар по аккорду.",icon:"ear.fill",midi:[52,59,64,67]),task("4-5-3",.beat,"Em на каждый удар","Сыграй Em один раз на каждый удар метронома.",icon:"metronome",beats:4),task("4-5-4",.beat,"Восемь ударов","Повтори восемь одинаковых ударов.",icon:"metronome",beats:8)]),
-        .init(id:6,title:"Бой: четыре удара",tasks:[task("4-6-1",.info,"Счёт до четырёх","Считай равномерно: раз, два, три, четыре.",icon:"number"),task("4-6-2",.beat,"Четыре удара Em","Сыграй четыре удара на Em.",icon:"metronome",beats:4),task("4-6-3",.beat,"Четыре удара Am","Сыграй четыре удара на Am.",icon:"metronome",beats:4),task("4-6-4",.beat,"Em и Am","Сыграй четыре удара Em, затем четыре Am.",icon:"metronome",beats:8)]),
-        .init(id:7,title:"Аккорд D",tasks:[task("4-7-1",.info,"Форма D","В аккорде D звучат четыре тонкие струны, шестую и пятую не играем.",icon:"hand.point.up.fill"),task("4-7-2",.play,"Зажми D","Поставь три пальца и сыграй аккорд.",icon:"mic.fill",hint:"Следи, чтобы открытые струны не были заглушены."),task("4-7-3",.play,"Четыре тонкие струны","Начни удар с четвёртой струны и сыграй четыре тонкие.",icon:"mic.fill"),task("4-7-4",.play,"Удержи D","Повтори аккорд, сохраняя чистое звучание.",icon:"mic.fill")]),
-        .init(id:8,title:"Смена Em и D",tasks:[task("4-8-1",.info,"Общий палец","Найди удобное движение пальца, которое помогает быстро перейти между Em и D.",icon:"arrow.left.arrow.right"),task("4-8-2",.play,"Em, затем D","Сыграй Em и переставь пальцы в D.",icon:"mic.fill"),task("4-8-3",.play,"D, затем Em","Вернись из D в Em.",icon:"mic.fill"),task("4-8-4",.beat,"Em и D в темпе","Чередуй по четыре удара на каждый аккорд.",icon:"metronome",beats:8)]),
-        .init(id:9,title:"Песня из двух аккордов",tasks:[task("4-9-1",.info,"Два аккорда","Простую музыкальную фразу можно сыграть, чередуя Em и D.",icon:"music.note.list"),task("4-9-2",.listen,"Послушай последовательность","Услышь Em, затем D.",icon:"ear.fill",midi:[52,59,64,67,50,57,62,66]),task("4-9-3",.beat,"Один круг","Играй по четыре удара на Em и D.",icon:"metronome",beats:8),task("4-9-4",.beat,"Два круга","Повтори последовательность два раза без паузы.",icon:"metronome",beats:16)]),
-        .init(id:10,title:"Босс: три аккорда",tasks:[task("4-10-1",.play,"Em, Am, D","Сыграй три аккорда по очереди.",icon:"crown.fill"),task("4-10-2",.beat,"Полный круг","Играй Em ×4, Am ×4, D ×4.",icon:"metronome",beats:12),task("4-10-3",.beat,"Два круга","Повтори последовательность два раза.",icon:"metronome",beats:24),task("4-10-4",.beat,"Без остановок","Сыграй круг ещё раз без подсказок.",icon:"metronome",beats:12)],isBoss:true)
-    ]
-
-    static let worldFive: [AcademyLesson] = [
-        .init(id:1,title:"Аккорд C",tasks:[task("5-1-1",.info,"Форма C","В C используются три пальца, играют пять струн; шестую не задевают.",icon:"hand.point.up.fill"),task("5-1-2",.play,"Зажми C","Поставь пальцы и сыграй аккорд.",icon:"mic.fill",hint:"Начни удар с пятой струны."),task("5-1-3",.play,"Удержи C","Сохрани форму и добейся чистого звучания.",icon:"mic.fill"),task("5-1-4",.question,"Проверь себя","Какая струна в аккорде C обычно не звучит?",icon:"checkmark.circle.fill",choices:["Шестая","Первая","Третья"],correct:0)]),
-        .init(id:2,title:"Аккорд G",tasks:[task("5-2-1",.info,"Форма G","В аккорде G три пальца располагаются на толстых и тонких струнах.",icon:"hand.point.up.fill"),task("5-2-2",.play,"Зажми G","Поставь пальцы и сыграй аккорд.",icon:"mic.fill",hint:"Следи, чтобы пальцы не приглушали соседние струны."),task("5-2-3",.play,"Удержи G","Повтори аккорд, сохраняя положение пальцев.",icon:"mic.fill")]),
-        .init(id:3,title:"Смена C и G",tasks:[task("5-3-1",.info,"Двигай пальцы вместе","Старайся переносить форму аккорда одним спокойным движением.",icon:"arrow.left.arrow.right"),task("5-3-2",.play,"C, затем G","Сыграй C и перейди в G.",icon:"mic.fill"),task("5-3-3",.play,"G, затем C","Вернись из G в C.",icon:"mic.fill"),task("5-3-4",.beat,"C и G в ритме","Играй по четыре удара на каждый аккорд.",icon:"metronome",beats:8)]),
-        .init(id:4,title:"Бой вниз-вверх",tasks:[task("5-4-1",.info,"Два направления","В этом бою рука движется вниз и вверх через струны.",icon:"arrow.up.arrow.down"),task("5-4-2",.listen,"Послушай бой","Услышь чередование ударов вниз и вверх.",icon:"ear.fill",midi:[52,59,64,67]),task("5-4-3",.beat,"На открытых струнах","Повтори движения под метроном.",icon:"metronome",beats:8),task("5-4-4",.beat,"На Em","Сохраняй тот же ритм на аккорде Em.",icon:"metronome",beats:8),task("5-4-5",.beat,"На C","Повтори бой на аккорде C.",icon:"metronome",beats:8)]),
-        .init(id:5,title:"Бой со сменой аккордов",tasks:[task("5-5-1",.info,"Смена на сильную долю","Готовь следующий аккорд заранее и меняй его на начале нового такта.",icon:"arrow.left.arrow.right"),task("5-5-2",.beat,"C и G","Сыграй по четыре удара на C и G.",icon:"metronome",beats:8),task("5-5-3",.beat,"Am и Em","Повтори рисунок на Am и Em.",icon:"metronome",beats:8),task("5-5-4",.beat,"Четыре аккорда","Сыграй C, G, Am, Em по четыре удара.",icon:"metronome",beats:16)]),
-        .init(id:6,title:"Приглушение струн",tasks:[task("5-6-1",.info,"Убираем лишний звук","Ладонь или свободный палец может приглушить струны, которые не должны звучать.",icon:"hand.raised.fill"),task("5-6-2",.listen,"Сравни звучание","Послушай аккорд с лишним звоном и более чистый вариант.",icon:"ear.fill",midi:[52,59,64,67]),task("5-6-3",.play,"C без шестой струны","Сыграй C, не задевая шестую струну.",icon:"mic.fill",hint:"Начинай движение медиатора с пятой струны."),task("5-6-4",.question,"Проверь себя","Какой результат обычно чище?",icon:"checkmark.circle.fill",choices:["С приглушением лишних струн","Если задеть все струны всегда","Если не держать аккорд"],correct:0)]),
-        .init(id:7,title:"Простой перебор",tasks:[task("5-7-1",.info,"Что такое перебор","При переборе струны звучат по одной, а не одновременно.",icon:"waveform"),task("5-7-2",.listen,"Послушай перебор","Услышь басовую струну и три тонкие струны по очереди.",icon:"ear.fill",midi:[40,52,59,64]),task("5-7-3",.beat,"Перебор на Em","Сыграй бас, затем три тонкие струны в ровном ритме.",icon:"metronome",beats:8),task("5-7-4",.beat,"Перебор на Am","Повтори рисунок на Am.",icon:"metronome",beats:8),task("5-7-5",.beat,"Em и Am","Чередуй перебор на двух аккордах.",icon:"metronome",beats:16)]),
-        .init(id:8,title:"Песня: куплет",tasks:[task("5-8-1",.info,"Аккорды куплета","Куплет строится на последовательности Em, C, G, D.",icon:"music.note.list"),task("5-8-2",.listen,"Послушай куплет","Услышь смену четырёх аккордов.",icon:"ear.fill",midi:[52,59,64,67,48,55,60,64]),task("5-8-3",.beat,"Один круг","Сыграй по четыре удара на Em, C, G и D.",icon:"metronome",beats:16),task("5-8-4",.beat,"Два круга","Повтори последовательность два раза.",icon:"metronome",beats:32)]),
-        .init(id:9,title:"Песня: припев",tasks:[task("5-9-1",.info,"Аккорды припева","Припев использует последовательность C, G, Am, Em.",icon:"music.note.list"),task("5-9-2",.listen,"Послушай припев","Запомни порядок смены аккордов.",icon:"ear.fill",midi:[48,55,60,64,43,50,55,59]),task("5-9-3",.beat,"Один круг","Сыграй C, G, Am, Em по четыре удара.",icon:"metronome",beats:16),task("5-9-4",.beat,"Два круга","Повтори последовательность без остановки.",icon:"metronome",beats:32)]),
-        .init(id:10,title:"Финальный босс: первая песня",tasks:[task("5-10-1",.info,"Куплет и припев","Сначала сыграй куплет, затем без паузы перейди к припеву.",icon:"crown.fill"),task("5-10-2",.beat,"Куплет","Сыграй Em, C, G, D по четыре удара.",icon:"metronome",beats:16),task("5-10-3",.beat,"Припев","Сыграй C, G, Am, Em по четыре удара.",icon:"metronome",beats:16),task("5-10-4",.beat,"Вся песня","Соедини куплет и припев без остановок.",icon:"metronome",beats:32)],isBoss:true)
-    ]
-
     static func lessons(for world: Int) -> [AcademyLesson] {
-        switch world {
-        case 1: return worldOne
-        case 2: return worldTwo
-        case 3: return worldThree
-        case 4: return worldFour
-        case 5: return worldFive
-        default: return worldOne
-        }
+        world == 1 ? worldOne : worldOne
     }
-
 }
 
 struct AcademyView: View {
@@ -1266,7 +1286,7 @@ struct AcademyView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("TONE GLASS ACADEMY").font(.caption2.bold()).tracking(2).foregroundStyle(AppPalette.ice)
                         Text("Академия").font(.largeTitle.bold())
-                        Text("Пять миров · 50 уроков").font(.caption).foregroundStyle(Color.primary.opacity(0.58))
+                        Text("Один мир · 10 уроков").font(.caption).foregroundStyle(Color.primary.opacity(0.58))
                     }
                     Spacer()
                     VStack(spacing: 4) {
@@ -1274,7 +1294,7 @@ struct AcademyView: View {
                         Label("\(game.streakDays) дн.", systemImage: "flame.fill").font(.caption2).foregroundStyle(.orange)
                     }
                 }
-                ForEach(1...5, id: \.self) { world in
+                ForEach(1...1, id: \.self) { world in
                     let done = completed(world)
                     let open = unlocked(world)
                     Button {
@@ -1312,9 +1332,9 @@ struct AcademyView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 HStack {
-                    Button { selectedWorld = nil } label: { Label("Все миры", systemImage: "chevron.left") }
+                    Button { selectedWorld = nil } label: { Label("Академия", systemImage: "chevron.left") }
                     Spacer()
-                    Text("Мир \(world) из 5").font(.caption).foregroundStyle(.secondary)
+                    Text("Мир \(world) из 1").font(.caption).foregroundStyle(.secondary)
                 }
                 HStack {
                     VStack(alignment: .leading, spacing: 4) {
@@ -1377,6 +1397,7 @@ struct LessonView: View {
     @StateObject private var game = GameStore.shared
     @StateObject private var tuner = TunerEngine()
     @StateObject private var sound = ToneSynth()
+    @StateObject private var chordRecognizer = ChordRecognitionEngine()
     @State private var taskIndex = 0
     @State private var attempts = 0
     @State private var totalMistakes = 0
@@ -1388,12 +1409,14 @@ struct LessonView: View {
     @State private var beatCount = 0
     @State private var micWasLoud = false
     @State private var showHint = false
+    @State private var bossRetryMessage = ""
 
     private var lesson: AcademyLesson { AcademyContent.lessons(for: world)[max(0, min(9, level-1))] }
     private var task: AcademyTask { lesson.tasks[taskIndex] }
     private var isBoss: Bool { lesson.isBoss }
     private var taskProgress: Double { Double(taskIndex) / Double(max(1,lesson.tasks.count)) }
-    private let rhythmTimer = Timer.publish(every: 1.0, on: .main, in: .common).autoconnect()
+    private let rhythmTimer = Timer.publish(every: 0.02, on: .main, in: .common).autoconnect()
+    @State private var nextRhythmTick = Date.distantPast
     private let micTimer = Timer.publish(every: 0.06, on: .main, in: .common).autoconnect()
 
     var body: some View {
@@ -1406,6 +1429,9 @@ struct LessonView: View {
             ProgressView(value: taskProgress).tint(AppPalette.sage).padding(.horizontal,18)
             HStack { Text("Задание \(taskIndex+1) из \(lesson.tasks.count)").font(.caption.bold()); Spacer(); if isBoss { Label("БОСС",systemImage:"crown.fill").font(.caption2.bold()).foregroundStyle(.yellow) } }
                 .padding(.horizontal,20)
+            if !bossRetryMessage.isEmpty {
+                Text(bossRetryMessage).font(.caption.bold()).foregroundStyle(.orange).multilineTextAlignment(.center).padding(.horizontal,22)
+            }
 
             Spacer(minLength: 4)
             Image(systemName: task.icon).font(.system(size:54,weight:.light)).foregroundStyle(AppPalette.ice).padding(.bottom,4)
@@ -1436,6 +1462,25 @@ struct LessonView: View {
                 Button { playReference() } label: { Label("Послушать ещё раз",systemImage:"play.fill").frame(maxWidth:.infinity).padding(13) }.buttonStyle(.bordered).tint(AppPalette.ice).padding(.horizontal,24)
             }
 
+            if task.kind == .chord {
+                VStack(spacing: 9) {
+                    Text(chordRecognizer.notes.isEmpty ? "Ожидаю аккорд…" : "Слышны ноты: " + chordRecognizer.notes.map { pitchNames[$0] }.joined(separator: " · "))
+                        .font(.caption.bold()).foregroundStyle(chordRecognizer.notes.isEmpty ? .secondary : AppPalette.sage)
+                    Text("Нужно услышать: " + task.chordPitchClasses.map { pitchNames[$0] }.joined(separator: " · "))
+                        .font(.caption2).foregroundStyle(.secondary)
+                    if let error = chordRecognizer.errorMessage { Text(error).font(.caption2).foregroundStyle(.red) }
+                    Button {
+                        if chordRecognizer.isRunning { chordRecognizer.stop() }
+                        else { chordRecognizer.start() }
+                    } label: {
+                        Label(chordRecognizer.isRunning ? "Остановить микрофон" : "Проверить аккорд", systemImage: chordRecognizer.isRunning ? "stop.fill" : "mic.fill")
+                            .frame(maxWidth: .infinity).padding(12)
+                    }.buttonStyle(.bordered).tint(AppPalette.sage)
+                    if checked { Text(success ? "Аккорд распознан!" : "Попробуй ещё раз").font(.subheadline.bold()).foregroundStyle(success ? AppPalette.sage : .orange) }
+                    if showHint { Text(task.hint).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center) }
+                }.padding(.horizontal, 24)
+            }
+
             if task.kind == .play || task.kind == .beat {
                 VStack(spacing:9) {
                     HStack(spacing:5) {
@@ -1446,7 +1491,10 @@ struct LessonView: View {
                     if task.kind == .play && !task.expectedNotes.isEmpty {
                         Text("Ноты: \(capturedNotes.joined(separator:" · ")) / \(task.expectedNotes.joined(separator:" · "))").font(.caption2).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     }
-                    if task.kind == .beat { Text("Удары: \(beatCount)/\(task.beatCount)").font(.caption.bold()).foregroundStyle(AppPalette.ice) }
+                    if task.kind == .beat {
+                        Text("Темп: \(task.bpm) BPM · Удары: \(beatCount)/\(task.beatCount)")
+                            .font(.caption.bold()).foregroundStyle(AppPalette.ice)
+                    }
                     if let error = tuner.errorMessage { Text(error).font(.caption2).foregroundStyle(.red).multilineTextAlignment(.center) }
                     Button { if tuner.isRunning { tuner.stop() } else { startMic() } } label: {
                         Label(tuner.isRunning ? "Остановить микрофон" : "Включить микрофон",systemImage:tuner.isRunning ? "stop.fill" : "mic.fill").frame(maxWidth:.infinity).padding(12)
@@ -1463,13 +1511,17 @@ struct LessonView: View {
                 primaryButton("Понял") { advance() }
             } else if task.kind == .question {
                 primaryButton("Далее") { advance() }.disabled(!checked)
+            } else if task.kind == .selfCheck {
+                primaryButton(checked ? "Далее" : "Готово") {
+                    if checked { advance() } else { checked = true; success = true }
+                }
             } else {
                 if task.kind == .beat {
-                    primaryButton("Начать ритм") { startBeat() }.disabled(tuner.isRunning || beatCount > 0)
+                    primaryButton("Начать ритм") { startBeat() }.disabled(tuner.isRunning)
                 }
                 primaryButton(checked ? "Далее" : "Проверить") {
                     if checked { advance() } else { validateAttempt() }
-                }.disabled(!checked && capturedNotes.isEmpty && task.kind == .play)
+                }.disabled(!checked && ((task.kind == .play && capturedNotes.isEmpty) || (task.kind == .chord && chordRecognizer.notes.isEmpty)))
                 if attempts >= 3 && !checked {
                     Button("Пропустить задание") { advance() }.buttonStyle(.bordered)
                 }
@@ -1490,11 +1542,12 @@ struct LessonView: View {
             if loud && !micWasLoud { beatCount = min(task.beatCount, beatCount + 1) }
             micWasLoud = loud
         }
-        .onReceive(rhythmTimer) { _ in
-            guard task.kind == .beat, tuner.isRunning, beatCount < task.beatCount else { return }
+        .onReceive(rhythmTimer) { now in
+            guard task.kind == .beat, tuner.isRunning, beatCount < task.beatCount, now >= nextRhythmTick else { return }
             sound.click(accent: beatCount == 0, kind:"Клик", volume:0.65)
+            nextRhythmTick = now.addingTimeInterval(60.0 / Double(max(1, task.bpm)))
         }
-        .onDisappear { tuner.stop() }
+        .onDisappear { tuner.stop(); chordRecognizer.stop() }
     }
 
     private func primaryButton(_ title: String, action: @escaping () -> Void) -> some View {
@@ -1504,12 +1557,14 @@ struct LessonView: View {
 
     private func startMic() {
         capturedNotes=[]; beatCount=0; micWasLoud=false
-        if world == 1 && task.id == "5-3" { tuner.chromaticMode=false; tuner.targetMIDINotes=[40] } else { tuner.chromaticMode=true }
+        tuner.chromaticMode = true
         tuner.start()
     }
 
     private func startBeat() {
-        beatCount=0; micWasLoud=false; tuner.chromaticMode=true; tuner.start()
+        beatCount=0; micWasLoud=false
+        nextRhythmTick = Date().addingTimeInterval(60.0 / Double(max(1, task.bpm)))
+        tuner.chromaticMode=true; tuner.start()
     }
 
     private func playReference() {
@@ -1519,13 +1574,17 @@ struct LessonView: View {
     }
 
     private func validateAttempt() {
-        if task.kind == .beat {
+        if task.kind == .chord {
+            let detected = Set(chordRecognizer.notes)
+            success = Set(task.chordPitchClasses).isSubset(of: detected)
+            if success { chordRecognizer.stop() }
+        } else if task.kind == .beat {
             success = beatCount >= max(1,task.beatCount-2)
         } else if task.expectedNotes.isEmpty {
             success = !tuner.detectedNote.isEmpty
         } else {
             success = capturedNotes == task.expectedNotes
-            if world == 1 && task.id == "5-3" { success = success && abs(tuner.cents) < 15 }
+            if let tolerance = task.centsTolerance { success = success && abs(tuner.cents) <= tolerance }
         }
         checked = success
         if !success { attempts += 1; totalMistakes += 1; showHint = attempts >= 2 }
@@ -1534,19 +1593,33 @@ struct LessonView: View {
 
     private func advance() {
         tuner.stop()
+        chordRecognizer.stop()
         if taskIndex < lesson.tasks.count-1 {
             taskIndex += 1; attempts=0; capturedNotes=[]; checked=false; success=false; beatCount=0; showHint=false
             if lesson.tasks[taskIndex].kind == .listen { playReference() }
         } else {
-            let earned = isBoss ? max(1, 3 - min(2, totalMistakes / 2)) : 3
+            let score = max(0, 100 - totalMistakes * 10)
+            if isBoss && score < 70 {
+                bossRetryMessage = "Результат: \(score)%. Для прохождения нужно не меньше 70%. Попробуй босс ещё раз."
+                taskIndex = 0
+                attempts = 0
+                totalMistakes = 0
+                capturedNotes = []
+                checked = false
+                success = false
+                beatCount = 0
+                showHint = false
+                return
+            }
+            let earned = isBoss ? (score >= 90 ? 3 : 2) : 3
             game.completeAcademyLesson(world:world,level:level,stars:earned)
             finished=true
             onBack()
         }
     }
 
-    private func leaveLesson() { tuner.stop(); onBack() }
-    private func markPartial() { game.markPartial(world:world,level:level); tuner.stop(); onBack() }
+    private func leaveLesson() { tuner.stop(); chordRecognizer.stop(); onBack() }
+    private func markPartial() { game.markPartial(world:world,level:level); tuner.stop(); chordRecognizer.stop(); onBack() }
 }
 
 struct SecretRoomView: View {
@@ -1593,168 +1666,87 @@ struct SecretRoomView: View {
 // MARK: - Fretboard, tabs, capo, intervals, scales, progression
 
 struct FretVisualizerView: View {
-    @State private var root = "C"
-    @State private var selectedNote = "E"
-    @State private var showIntervals = false
-    @State private var showNoteNames = true
+    @StateObject private var game = GameStore.shared
+    @State private var tuningName = "Стандартный"
+    @AppStorage("ToneGlass.InstrumentType") private var instrumentType = "Электрогитара"
+    @AppStorage("ToneGlass.StringCount") private var stringCount = 6
     @AppStorage("ToneGlass.LeftHanded") private var leftHanded = false
-    @State private var selectedString: Int? = nil
-    private let notes = pitchNames
     private let pitchColors: [Color] = [.red, .orange, .yellow, .green, .mint, .cyan, .blue, .indigo, .purple, .pink, .teal, .brown]
+    private var standardMIDIs: [Int] { GuitarSetup.openMIDINotes(instrumentType: instrumentType, stringCount: stringCount) }
+    private var tuningOptions: [String] { ["Стандартный"] + game.savedTunings.filter { $0.value.count == stringCount }.keys.sorted() }
+    private var currentMIDIs: [Int] {
+        guard tuningName != "Стандартный", let notes = game.savedTunings[tuningName] else { return standardMIDIs }
+        let parsed = notes.compactMap(midiNumber(for:))
+        return parsed.count == stringCount ? parsed : standardMIDIs
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 15) {
-                screenHeader("Визуализатор грифа", "24 ЛАДА · 6 СТРУН")
-                HStack {
-                    VStack(alignment: .leading, spacing: 5) { Text("Тональность").font(.caption).foregroundStyle(Color.primary.opacity(0.55)); Picker("Тональность", selection: $root) { ForEach(notes, id: \.self) { Text($0).tag($0) } }.pickerStyle(.menu) }
-                    VStack(alignment: .leading, spacing: 5) { Text("Выделить ноту").font(.caption).foregroundStyle(Color.primary.opacity(0.55)); Picker("Нота", selection: $selectedNote) { ForEach(notes, id: \.self) { Text($0).tag($0) } }.pickerStyle(.menu) }
-                }.padding(12).glassCard()
-                Toggle("Показывать интервалы", isOn: $showIntervals).tint(AppPalette.sage)
-                Toggle("Показывать названия нот", isOn: $showNoteNames).tint(AppPalette.sage)
-                Toggle("Левосторонний гриф", isOn: $leftHanded).tint(AppPalette.sage)
-                Picker("Струна", selection: $selectedString) { Text("Все струны").tag(Int?.none); ForEach(0..<6, id: \.self) { Text("Струна \($0+1)").tag(Optional($0)) } }.pickerStyle(.menu)
+                screenHeader("Визуализатор грифа", "24 ЛАДА")
                 VStack(alignment: .leading, spacing: 8) {
+                    Text("Строй гитары").font(.caption).foregroundStyle(Color.primary.opacity(0.6))
+                    Picker("Строй", selection: $tuningName) {
+                        ForEach(tuningOptions, id: \.self) { Text($0).tag($0) }
+                    }.pickerStyle(.menu)
+                    Text("Количество струн берётся из раздела «Настройка гитары». Пользовательские строи доступны, если в них столько же нот.")
+                        .font(.caption2).foregroundStyle(Color.primary.opacity(0.5))
+                }.padding(14).glassCard()
+
+                VStack(alignment: .leading, spacing: 9) {
                     Text("Гриф · свайпай по горизонтали").font(.headline)
                     ScrollView(.horizontal, showsIndicators: false) {
                         VStack(spacing: 0) {
                             HStack(spacing: 0) {
-                                Text(" ").frame(width: 25)
-                                ForEach(0...24, id: \.self) { fret in Text("\(fret)").font(.system(size: 9, weight: .medium)).foregroundStyle(Color.primary.opacity(0.65)).frame(width: 44, height: 22) }
+                                Text("Стр.").font(.system(size: 8, weight: .bold)).frame(width: 32, height: 22)
+                                ForEach(0...24, id: \.self) { fret in
+                                    Text("\(fret)").font(.system(size: 9, weight: .medium)).foregroundStyle(Color.primary.opacity(0.7)).frame(width: 42, height: 22)
+                                }
                             }
                             VStack(spacing: 0) {
-                                ForEach(leftHanded ? Array(0..<6) : Array((0..<6).reversed()), id: \.self) { string in
-                                    if selectedString == nil || selectedString == string {
-                                        HStack(spacing: 0) {
-                                            Text(["E", "A", "D", "G", "B", "e"][string]).font(.caption2.bold()).foregroundStyle(AppPalette.ice).frame(width: 25)
-                                            ForEach(0...24, id: \.self) { fret in
-                                                let midi = guitarOpenMIDINotes[string] + fret
-                                                let note = notes[midi % 12]
-                                                let isRoot = note == root
-                                                let isSelected = note == selectedNote
-                                                let interval = (midi - (notes.firstIndex(of: root) ?? 0) + 120) % 12
-                                                ZStack {
-                                                    Rectangle().fill(LinearGradient(colors: [Color(red: 0.42, green: 0.26, blue: 0.15), Color(red: 0.25, green: 0.14, blue: 0.09)], startPoint: .top, endPoint: .bottom))
-                                                    if fret > 0 { Rectangle().fill(LinearGradient(colors: [.white.opacity(0.65), .black.opacity(0.55)], startPoint: .leading, endPoint: .trailing)).frame(width: 3).frame(maxWidth: .infinity, alignment: .leading) }
-                                                    Rectangle().fill(.white.opacity(string == 0 ? 0.5 : 0.28)).frame(height: string == 0 ? 2.2 : 1.2)
-                                                    if isRoot || isSelected || (showIntervals && [3,4,7].contains(interval)) {
-                                                        Circle().fill(isRoot ? AppPalette.sage : isSelected ? AppPalette.ice : pitchColors[(midi % 12)]).frame(width: 28, height: 28).overlay(Circle().stroke(.white.opacity(0.65), lineWidth: 0.8))
-                                                        Text(isRoot ? "R" : showNoteNames ? note : showIntervals ? "\(interval)" : "•").font(.system(size: 8, weight: .bold)).foregroundStyle(AppPalette.charcoal).minimumScaleFactor(0.7)
-                                                    } else if showNoteNames {
-                                                        Text(note).font(.system(size: 8, weight: .medium)).foregroundStyle(Color.primary.opacity(0.55))
-                                                    }
-                                                }.frame(width: 44, height: 36)
-                                            }
+                                ForEach(leftHanded ? Array(currentMIDIs.indices) : Array(currentMIDIs.indices.reversed()), id: \.self) { string in
+                                    HStack(spacing: 0) {
+                                        Text("\(GuitarSetup.stringNumber(for: string, count: stringCount))")
+                                            .font(.caption2.bold()).foregroundStyle(AppPalette.ice).frame(width: 32)
+                                        ForEach(0...24, id: \.self) { fret in
+                                            let midi = currentMIDIs[string] + fret
+                                            let pitch = ((midi % 12) + 12) % 12
+                                            ZStack {
+                                                Rectangle().fill(LinearGradient(colors: [Color(red: 0.42, green: 0.26, blue: 0.15), Color(red: 0.25, green: 0.14, blue: 0.09)], startPoint: .top, endPoint: .bottom))
+                                                if fret > 0 {
+                                                    Rectangle().fill(LinearGradient(colors: [.white.opacity(0.65), .black.opacity(0.55)], startPoint: .leading, endPoint: .trailing)).frame(width: 3).frame(maxWidth: .infinity, alignment: .leading)
+                                                }
+                                                Rectangle().fill(.white.opacity(0.34)).frame(height: string == currentMIDIs.startIndex ? 2.2 : 1.2)
+                                                Circle().fill(pitchColors[pitch]).frame(width: 27, height: 27)
+                                                    .overlay(Circle().stroke(.white.opacity(0.65), lineWidth: 0.8))
+                                                Text(GuitarSetup.pitchName(for: midi)).font(.system(size: 8, weight: .bold)).foregroundStyle(.black).minimumScaleFactor(0.65)
+                                            }.frame(width: 42, height: 35)
                                         }
                                     }
                                 }
-                            }
-                        }.padding(7).background(Color(red: 0.13, green: 0.08, blue: 0.055), in: RoundedRectangle(cornerRadius: 12)).overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(red: 0.65, green: 0.43, blue: 0.25).opacity(0.55), lineWidth: 1))
+                            }.overlay(RoundedRectangle(cornerRadius: 5).stroke(Color(red: 0.65, green: 0.43, blue: 0.25).opacity(0.65), lineWidth: 1))
+                        }.padding(7).background(Color(red: 0.13, green: 0.08, blue: 0.055), in: RoundedRectangle(cornerRadius: 12))
                     }
-                    HStack(spacing: 12) { Label("Тоника", systemImage: "circle.fill").foregroundStyle(AppPalette.sage); Label("Выбранная нота", systemImage: "circle.fill").foregroundStyle(AppPalette.ice) }.font(.caption2)
+                    HStack(spacing: 12) {
+                        Label("Ноты на грифе", systemImage: "circle.fill").foregroundStyle(AppPalette.ice)
+                        Spacer()
+                        Text("\(stringCount) струн · 24 лада").font(.caption2).foregroundStyle(Color.primary.opacity(0.55))
+                    }.font(.caption2)
                 }.padding(13).glassCard()
-                Text("Стандартный строй · 6 струн · 24 лада. На экране телефона видно несколько ладов, остальные доступны прокруткой.").font(.caption).foregroundStyle(Color.primary.opacity(0.5))
             }.padding(18)
         }
+        .onChange(of: stringCount) { _, _ in tuningName = "Стандартный" }
+        .onChange(of: instrumentType) { _, _ in tuningName = "Стандартный" }
+        .onChange(of: tuningOptions) { _, options in if !options.contains(tuningName) { tuningName = "Стандартный" } }
     }
 }
 
+// Редактор табулатур временно отключён в интерфейсе инструментов.
+// Оставляем лёгкую заглушку, чтобы незавершённое воспроизведение не участвовало в компиляции.
 struct TabEditorView: View {
-    @StateObject private var game = GameStore.shared
-    @State private var tabName = "Мой рифф"
-    @State private var cells = Array(repeating: Array(repeating: "–", count: 16), count: 6)
-    @State private var cellDurations = Array(repeating: Array(repeating: "1/4", count: 16), count: 6)
-    @State private var cellTechniques = Array(repeating: Array(repeating: "Обычная", count: 16), count: 6)
-    @State private var undoHistory: [TabSnapshot] = []
-    @State private var selectedString = 2
-    @State private var selectedFret = "0"
-    @State private var selectedColumn = 0
-    @State private var selectedDuration = "1/4"
-    @State private var selectedTechnique = "Обычная"
-    @State private var bpm = 120.0
-    private let strings = ["e", "B", "G", "D", "A", "E"]
-    private let durations = ["1/4", "1/8", "1/16", "1/8T", "1/16T"]
-    private let techniques = ["Обычная", "Bend", "Slide", "Hammer-on", "Pull-off", "Vibrato"]
-
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                screenHeader("Редактор табулатур", "СОЗДАЙ СВОЙ РИФФ")
-                HStack {
-                    TextField("Название табулатуры", text: $tabName).textFieldStyle(.roundedBorder)
-                    Button { game.saveTab(name: tabName, cells: cells, durations: cellDurations, techniques: cellTechniques) } label: { Image(systemName: "square.and.arrow.down.fill").padding(11).background(AppPalette.ice, in: RoundedRectangle(cornerRadius: 10)).foregroundStyle(AppPalette.charcoal) }
-                }
-                HStack {
-                    Button { undo() } label: { Label("Отменить", systemImage: "arrow.uturn.backward").padding(11).background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12)) }.disabled(undoHistory.isEmpty)
-                    Button { selectedColumn = 0 } label: { Image(systemName: "backward.end.fill").padding(13).background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12)) }
-                }
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack { Text("Темп").font(.headline); Spacer(); Text("\(Int(bpm)) BPM").foregroundStyle(AppPalette.ice).monospacedDigit() }
-                    Slider(value: $bpm, in: 40...240, step: 1).tint(AppPalette.sage)
-                }.padding(14).glassCard()
-
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack { Text("Табулатура").font(.headline); Spacer(); Text("\(cells.first?.count ?? 0) позиций").font(.caption).foregroundStyle(Color.primary.opacity(0.5)) }
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        VStack(spacing: 5) {
-                            HStack(spacing: 3) { Text(" ").frame(width: 20); ForEach(0..<(cells.first?.count ?? 0), id: \.self) { col in Text(col % 4 == 0 ? "\(col / 4 + 1)" : "·").font(.system(size: 9)).frame(width: 29) } }
-                            ForEach(0..<6, id: \.self) { string in
-                                HStack(spacing: 3) {
-                                    Text(strings[string]).font(.caption.bold()).frame(width: 20)
-                                    ForEach(0..<(cells[string].count), id: \.self) { col in
-                                        Button { selectedString = string; selectedColumn = col; selectedFret = cells[string][col] == "–" ? "0" : cells[string][col] } label: {
-                                            Text(cells[string][col]).font(.system(size: 10, weight: .semibold, design: .monospaced)).frame(width: 29, height: 31)
-                                                .background((selectedString == string && selectedColumn == col) || (playing && playIndex == col) ? AppPalette.ice.opacity(0.28) : .white.opacity(0.055), in: RoundedRectangle(cornerRadius: 5))
-                                        }.buttonStyle(.plain)
-                                    }
-                                }.overlay(alignment: .bottom) { Rectangle().fill(.white.opacity(0.22)).frame(height: 1).padding(.leading, 22) }
-                            }
-                            Rectangle().fill(AppPalette.ice).frame(width: 2, height: 190).offset(x: CGFloat(playing ? playIndex : selectedColumn) * 32 + 11).frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                    }
-                    HStack {
-                        Button { pushUndo(); cells = cells.map { Array($0.prefix(max(4, $0.count - 4))) }; cellDurations = cellDurations.map { Array($0.prefix(max(4, $0.count - 4))) }; cellTechniques = cellTechniques.map { Array($0.prefix(max(4, $0.count - 4))) }; selectedColumn = min(selectedColumn, (cells.first?.count ?? 1) - 1) } label: { Label("− такт", systemImage: "minus") }.disabled((cells.first?.count ?? 0) <= 4)
-                        Spacer()
-                        Button { pushUndo(); cells = cells.map { $0 + Array(repeating: "–", count: 4) }; cellDurations = cellDurations.map { $0 + Array(repeating: "1/4", count: 4) }; cellTechniques = cellTechniques.map { $0 + Array(repeating: "Обычная", count: 4) } } label: { Label("+ такт", systemImage: "plus") }
-                        Spacer()
-                        Button("Очистить") { pushUndo(); cells = cells.map { Array(repeating: "–", count: $0.count) }; cellDurations = cellDurations.map { Array(repeating: "1/4", count: $0.count) }; cellTechniques = cellTechniques.map { Array(repeating: "Обычная", count: $0.count) } }
-                    }.font(.caption).buttonStyle(.bordered)
-                }.padding(14).glassCard()
-
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Добавить ноту").font(.headline)
-                    HStack {
-                        Picker("Струна", selection: $selectedString) { ForEach(0..<6, id: \.self) { Text("\(strings[$0]) · \($0 + 1)").tag($0) } }.pickerStyle(.menu)
-                        Spacer(); Text("Позиция \(selectedColumn + 1)").font(.caption).foregroundStyle(Color.primary.opacity(0.55))
-                    }
-                    HStack {
-                        TextField("Лад 0–24", text: $selectedFret).keyboardType(.numberPad).textFieldStyle(.roundedBorder)
-                        Button("Вставить") { if let fret = Int(selectedFret), (0...24).contains(fret), cells.indices.contains(selectedString), cells[selectedString].indices.contains(selectedColumn) { pushUndo(); cells[selectedString][selectedColumn] = "\(fret)"; cellDurations[selectedString][selectedColumn] = selectedDuration; cellTechniques[selectedString][selectedColumn] = selectedTechnique } }.buttonStyle(.borderedProminent).tint(AppPalette.sage)
-                        Button { pushUndo(); cells[selectedString][selectedColumn] = "–"; cellDurations[selectedString][selectedColumn] = "1/4"; cellTechniques[selectedString][selectedColumn] = "Обычная" } label: { Image(systemName: "eraser") }.buttonStyle(.bordered)
-                    }
-                    Text("Длительность").font(.caption).foregroundStyle(Color.primary.opacity(0.55))
-                    HStack { ForEach(durations, id: \.self) { value in Button(value) { selectedDuration = value }.font(.caption.bold()).frame(maxWidth: .infinity).padding(.vertical, 9).background(selectedDuration == value ? AppPalette.ice.opacity(0.22) : .white.opacity(0.05), in: RoundedRectangle(cornerRadius: 9)) } }
-                    Text("Приём").font(.caption).foregroundStyle(Color.primary.opacity(0.55))
-                    Picker("Приём", selection: $selectedTechnique) { ForEach(techniques, id: \.self) { Text($0) } }.pickerStyle(.menu)
-                    Text("Выбрано: \(selectedDuration) · \(selectedTechnique)").font(.caption2).foregroundStyle(AppPalette.ice)
-                    Text("В ячейке: \(cellDurations[selectedString][selectedColumn]) · \(cellTechniques[selectedString][selectedColumn])").font(.caption2).foregroundStyle(Color.primary.opacity(0.55))
-                    Button("Применить к выбранной ноте") { pushUndo(); cellDurations[selectedString][selectedColumn] = selectedDuration; cellTechniques[selectedString][selectedColumn] = selectedTechnique }.buttonStyle(.bordered)
-                }.padding(14).glassCard()
-
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Мои табулатуры · \(game.savedTabs.count)").font(.headline)
-                    ForEach(game.savedTabs) { tab in
-                        HStack { VStack(alignment: .leading) { Text(tab.name); Text(tab.updatedAt.formatted(date: .numeric, time: .shortened)).font(.caption).foregroundStyle(Color.primary.opacity(0.45)) }; Spacer(); Button("Открыть") { tabName = tab.name; cells = tab.cells; let width = tab.cells.first?.count ?? 16; cellDurations = tab.durations ?? Array(repeating: Array(repeating: "1/4", count: width), count: 6); cellTechniques = tab.techniques ?? Array(repeating: Array(repeating: "Обычная", count: width), count: 6); selectedColumn = 0 }; Button(role: .destructive) { game.deleteTab(tab) } label: { Image(systemName: "trash") } }
-                            .padding(10).background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
-                    }
-                }.padding(14).glassCard()
-            }.padding(18)
-        }
+        EmptyView()
     }
-
-    private func pushUndo() { undoHistory.append(TabSnapshot(cells: cells, durations: cellDurations, techniques: cellTechniques)); if undoHistory.count > 30 { undoHistory.removeFirst() } }
-    private func undo() { guard let previous = undoHistory.popLast() else { return }; cells = previous.cells; cellDurations = previous.durations; cellTechniques = previous.techniques; selectedColumn = min(selectedColumn, max(0, (cells.first?.count ?? 1) - 1)) }
-
-
 }
 
 struct CapoView: View {
@@ -1851,6 +1843,9 @@ struct CapoView: View {
 struct IntervalsView: View {
     @State private var selected = 4
     @State private var rootString = 5
+    @AppStorage("ToneGlass.InstrumentType") private var instrumentType = "Электрогитара"
+    @AppStorage("ToneGlass.StringCount") private var stringCount = 6
+    private var openMIDIs: [Int] { GuitarSetup.openMIDINotes(instrumentType: instrumentType, stringCount: stringCount) }
     @State private var rootFret = 0
     @State private var directionUp = true
     private let values: [(String, Int, String)] = [
@@ -1859,10 +1854,10 @@ struct IntervalsView: View {
         ("Тритон",6,"6 полутонов"),("Чистая квинта",7,"7 полутонов"),("Малая секста",8,"8 полутонов"),
         ("Большая секста",9,"9 полутонов"),("Малая септима",10,"10 полутонов"),("Большая септима",11,"11 полутонов"),("Октава",12,"12 полутонов")
     ]
-    private var rootMIDI: Int { guitarOpenMIDINotes[rootString] + rootFret }
+    private var rootMIDI: Int { openMIDIs.indices.contains(rootString) ? openMIDIs[rootString] + rootFret : openMIDIs.last! + rootFret }
     private var targetMIDI: Int { max(0, rootMIDI + (directionUp ? values[selected].1 : -values[selected].1)) }
     private var targetName: String { pitchNames[targetMIDI % 12] }
-    private let stringNames = ["E", "A", "D", "G", "B", "e"]
+    private var stringNames: [String] { openMIDIs.map(GuitarSetup.pitchName(for:)) }
 
     var body: some View {
         ScrollView {
@@ -1890,17 +1885,18 @@ struct IntervalsView: View {
                 }.padding(16).glassCard().padding(.horizontal, 18)
             }.padding(.bottom, 20)
         }
+        .onAppear { rootString = max(0, stringCount - 1) }
     }
 
     private var guitarPicker: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             VStack(spacing: 5) {
                 HStack { Text("Стр.").frame(width: 28); ForEach(0...24, id: \.self) { f in Text("\(f)").font(.system(size: 9)).frame(width: 30) } }
-                ForEach((0..<6).reversed(), id: \.self) { string in
+                ForEach(openMIDIs.indices.reversed(), id: \.self) { string in
                     HStack(spacing: 2) {
                         Text(stringNames[string]).font(.caption.bold()).frame(width: 28)
                         ForEach(0...24, id: \.self) { fret in
-                            let midi = guitarOpenMIDINotes[string] + fret
+                            let midi = openMIDIs[string] + fret
                             let isRoot = string == rootString && fret == rootFret
                             let isTarget = midi % 12 == targetMIDI % 12 && !isRoot
                             Button { rootString = string; rootFret = fret } label: {
@@ -1913,6 +1909,8 @@ struct IntervalsView: View {
                 }
             }.padding(8).background(Color(red: 0.19, green: 0.12, blue: 0.09), in: RoundedRectangle(cornerRadius: 12))
         }
+        .onChange(of: stringCount) { _, value in rootString = max(0, value - 1) }
+        .onChange(of: instrumentType) { _, _ in rootString = max(0, stringCount - 1) }
     }
 }
 
@@ -1927,9 +1925,12 @@ struct ScalesView: View {
     @State private var practiceIndex = 0
     @State private var practiceActive = false
     @StateObject private var practiceTuner = TunerEngine()
+    @AppStorage("ToneGlass.InstrumentType") private var instrumentType = "Электрогитара"
+    @AppStorage("ToneGlass.StringCount") private var stringCount = 6
+    private var openMIDIs: [Int] { GuitarSetup.openMIDINotes(instrumentType: instrumentType, stringCount: stringCount) }
     private let roots = pitchNames
     private let patterns: [String: [Int]] = ["Мажор":[0,2,4,5,7,9,11], "Минор":[0,2,3,5,7,8,10], "Минорная пентатоника":[0,3,5,7,10], "Мажорная пентатоника":[0,2,4,7,9], "Блюзовая гамма":[0,3,5,6,7,10]]
-    private let strings = ["E", "A", "D", "G", "B", "e"]
+    private var strings: [String] { openMIDIs.map(GuitarSetup.pitchName(for:)) }
     private var scalePitchClasses: Set<Int> { let base = roots.firstIndex(of: root) ?? 0; return Set((patterns[scale] ?? []).map { (base + $0) % 12 }) }
     private var degreesByPitch: [Int: Int] { let base = roots.firstIndex(of: root) ?? 0; return Dictionary(uniqueKeysWithValues: (patterns[scale] ?? []).enumerated().map { ((base + $0.element) % 12, $0.offset + 1) }) }
     private var degreeSequence: [Int] {
@@ -2003,11 +2004,11 @@ struct ScalesView: View {
         ScrollView(.horizontal, showsIndicators: false) {
             VStack(spacing: 5) {
                 HStack { Text(" ").frame(width: 24); ForEach(0...23, id: \.self) { f in Text("\(f)").font(.system(size: 9)).frame(width: 31) } }
-                ForEach((0..<6).reversed(), id: \.self) { string in
+                ForEach(openMIDIs.indices.reversed(), id: \.self) { string in
                     HStack(spacing: 2) {
                         Text(strings[string]).font(.caption.bold()).frame(width: 24)
                         ForEach(0...23, id: \.self) { fret in
-                            let pitch = (guitarOpenMIDINotes[string] + fret) % 12
+                            let pitch = (openMIDIs[string] + fret) % 12
                             let degree = degreesByPitch[pitch]
                             let inSequence = sequencePitchClasses.contains(pitch)
                             let inWindow = fret >= (position - 1) * 4 && fret <= (position - 1) * 4 + 7
@@ -2178,7 +2179,7 @@ struct SettingsView: View {
                     .padding(16).glassCard()
                 }.padding(18)
             }
-            .background(Color(uiColor: .systemBackground))
+            .background(Color.clear)
             .toolbar(.hidden, for: .navigationBar)
             .alert("Сбросить настройки?", isPresented: $showReset) {
                 Button("Отмена", role: .cancel) { }
@@ -2243,7 +2244,7 @@ struct SoundMicSettingsView: View {
                 ProgressView(value: tuner.inputLevel)
             }
         }
-        .scrollContentBackground(.hidden).background(Color(uiColor: .systemBackground))
+        .scrollContentBackground(.hidden).background(Color.clear)
         .navigationTitle("Звук и микрофон").navigationBarTitleDisplayMode(.inline)
         .onAppear { tuner.inputSensitivity = inputSensitivity; tuner.noiseReduction = noiseReduction; tuner.automaticSensitivity = autoSensitivity }
     }
@@ -2281,27 +2282,12 @@ struct GuitarSettingsView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
-        .scrollContentBackground(.hidden).background(Color(uiColor: .systemBackground))
+        .scrollContentBackground(.hidden).background(Color.clear)
         .navigationTitle("Настройка гитары").navigationBarTitleDisplayMode(.inline)
         .onAppear { if !allowedStrings.contains(stringCount) { stringCount = allowedStrings[0] }; applyTuning() }
     }
     private func applyTuning() {
-        let notes: [Int]
-        if instrumentType == "Бас-гитара" {
-            switch stringCount {
-            case 5: notes = [23, 28, 33, 38, 43]
-            case 6: notes = [23, 28, 33, 38, 43, 48]
-            default: notes = [28, 33, 38, 43]
-            }
-        } else {
-            switch stringCount {
-            case 7: notes = [35, 40, 45, 50, 55, 59, 64]
-            case 8: notes = [30, 35, 40, 45, 50, 55, 59, 64]
-            case 9: notes = [25, 30, 35, 40, 45, 50, 55, 59, 64]
-            default: notes = [40, 45, 50, 55, 59, 64]
-            }
-        }
-        tuner.targetMIDINotes = notes
+        tuner.targetMIDINotes = GuitarSetup.openMIDINotes(instrumentType: instrumentType, stringCount: stringCount)
     }
 }
 
@@ -2328,7 +2314,7 @@ struct AppearanceSettingsView: View {
             Section("Анимации") { Toggle("Плавные анимации", isOn: $animations) }
         }
         .scrollContentBackground(.hidden)
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(Color.clear)
         .foregroundStyle(Color.primary)
         .navigationTitle("Внешний вид").navigationBarTitleDisplayMode(.inline)
     }
@@ -2344,7 +2330,7 @@ struct AudioOutputSettingsView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
-        .scrollContentBackground(.hidden).background(Color(uiColor: .systemBackground))
+        .scrollContentBackground(.hidden).background(Color.clear)
         .navigationTitle("Вывод звука").navigationBarTitleDisplayMode(.inline)
     }
 }
@@ -2399,7 +2385,7 @@ struct ProfileView: View {
             }
             .padding(18)
         }
-        .background(Color(uiColor: .systemBackground))
+        .background(Color.clear)
         .onAppear {
             if let data = UserDefaults.standard.data(forKey: "ToneGlass.ProfileCustomAvatarColorData"),
                let uiColor = try? NSKeyedUnarchiver.unarchivedObject(ofClass: UIColor.self, from: data) {
