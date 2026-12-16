@@ -1961,12 +1961,15 @@ struct FretVisualizerView: View {
         GuitarSetup.openMIDINotes(instrumentType: instrumentType, stringCount: stringCount)
     }
     private var tuningOptions: [String] {
-        let presets = builtInTunings.filter { $0.value.count == stringCount }.keys
-        let custom = game.savedTunings.filter { $0.value.count == stringCount }.keys
-        return Array(Set(presets).union(custom)).sorted()
+        let isBass = instrumentType.localizedCaseInsensitiveContains("бас")
+        let presets = isBass ? [] : builtInTunings.filter { $0.value.count == stringCount }.keys.map { $0 }
+        let custom = game.savedTunings.filter { $0.value.count == stringCount }.keys.map { $0 }
+        return ["Стандартный"] + Array(Set(presets).union(custom)).sorted()
     }
     private var currentMIDIs: [Int] {
-        let notes = game.savedTunings[tuningName] ?? builtInTunings[tuningName]
+        if tuningName == "Стандартный" { return standardMIDIs }
+        let isBass = instrumentType.localizedCaseInsensitiveContains("бас")
+        let notes = game.savedTunings[tuningName] ?? (isBass ? nil : builtInTunings[tuningName])
         guard let notes else { return standardMIDIs }
         let parsed = notes.compactMap(midiNumber(for:))
         return parsed.count == stringCount ? parsed : standardMIDIs
@@ -2114,12 +2117,16 @@ struct FretVisualizerView: View {
         } message: {
             Text(tuningErrorMessage)
         }
+        .onAppear {
+            if !tuningOptions.contains(tuningName) { tuningName = tuningOptions.first ?? "Стандартный" }
+            newTuningNotes = standardMIDIs.map(GuitarSetup.pitchName(for:)).joined(separator: " ")
+        }
         .onChange(of: stringCount) { _, _ in
-            tuningName = tuningOptions.first ?? "Standard"
+            tuningName = tuningOptions.first ?? "Стандартный"
             newTuningNotes = standardMIDIs.map(GuitarSetup.pitchName(for:)).joined(separator: " ")
         }
         .onChange(of: instrumentType) { _, _ in
-            tuningName = tuningOptions.first ?? "Standard"
+            tuningName = tuningOptions.first ?? "Стандартный"
             newTuningNotes = standardMIDIs.map(GuitarSetup.pitchName(for:)).joined(separator: " ")
         }
         .onChange(of: tuningOptions) { _, options in
