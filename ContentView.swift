@@ -1007,8 +1007,8 @@ struct ChordDiagram: View {
                 .padding(.top, 18)
                 .padding(.bottom, 4)
             }
-            .frame(height: 142)
-            .padding(.horizontal, 12)
+            .frame(width: 190, height: 220)
+            .frame(maxWidth: .infinity, alignment: .center)
             HStack(spacing: 12) {
                 Label("Открытая струна", systemImage: "circle").font(.caption2)
                 Label("Не играть", systemImage: "xmark").font(.caption2)
@@ -2400,59 +2400,78 @@ struct IntervalsView: View {
 
     private var fretboard: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            VStack(spacing: 5) {
-                HStack(spacing: 2) {
-                    Text("Стр.").frame(width: 30)
+            VStack(spacing: 0) {
+                HStack(spacing: 0) {
+                    Text(" ").frame(width: 34)
                     ForEach(0...24, id: \.self) { fret in
-                        Text("\(fret)").font(.system(size: 9, weight: .medium))
-                            .foregroundStyle(Color.primary.opacity(0.6))
-                            .frame(width: 31)
+                        Text(fret == 0 ? "Откр." : "\(fret)")
+                            .font(.system(size: 9, weight: .medium))
+                            .foregroundStyle(Color.primary.opacity(0.65))
+                            .frame(width: 36, height: 22)
                     }
                 }
-                ForEach(openMIDIs.indices.reversed(), id: \.self) { string in
-                    HStack(spacing: 2) {
-                        Text(stringNames[string]).font(.caption2.bold())
-                            .foregroundStyle(Color.primary.opacity(0.8))
-                            .frame(width: 30)
-                        ForEach(0...24, id: \.self) { fret in
-                            let midi = openMIDIs[string] + fret
-                            let isRoot = string == safeRootString && fret == rootFret
-                            let isInterval = !isRoot && midi % 12 == targetMIDI % 12
-                            Button {
-                                rootString = string
-                                rootFret = fret
-                            } label: {
-                                ZStack {
-                                    Circle()
-                                        .fill(isRoot ? AppPalette.sage : (isInterval ? AppPalette.ice : Color.white.opacity(0.055)))
-                                        .frame(width: 27, height: 27)
-                                    if isRoot {
-                                        Text("1").font(.system(size: 10, weight: .heavy)).foregroundStyle(AppPalette.charcoal)
-                                    } else if isInterval {
-                                        Text("2").font(.system(size: 10, weight: .heavy)).foregroundStyle(AppPalette.charcoal)
+                VStack(spacing: 0) {
+                    ForEach(openMIDIs.indices.reversed(), id: \.self) { string in
+                        HStack(spacing: 0) {
+                            Text("\(GuitarSetup.stringNumber(for: string, count: stringCount)) · \(stringNames[string])")
+                                .font(.system(size: 8, weight: .bold))
+                                .foregroundStyle(AppPalette.ice)
+                                .frame(width: 34)
+                            ForEach(0...24, id: \.self) { fret in
+                                let midi = openMIDIs[string] + fret
+                                let isRoot = string == safeRootString && fret == rootFret
+                                let isInterval = !isRoot && midi % 12 == targetMIDI % 12
+                                Button {
+                                    rootString = string
+                                    rootFret = fret
+                                } label: {
+                                    ZStack {
+                                        Rectangle().fill(
+                                            LinearGradient(
+                                                colors: [
+                                                    Color(red: 0.39, green: 0.23, blue: 0.13),
+                                                    Color(red: 0.25, green: 0.13, blue: 0.08)
+                                                ],
+                                                startPoint: .top,
+                                                endPoint: .bottom
+                                            )
+                                        )
+                                        if fret > 0 {
+                                            Rectangle()
+                                                .fill(LinearGradient(colors: [.white.opacity(0.65), .black.opacity(0.55)], startPoint: .leading, endPoint: .trailing))
+                                                .frame(width: 3)
+                                                .frame(maxWidth: .infinity, alignment: .leading)
+                                        }
+                                        Rectangle()
+                                            .fill(.white.opacity(0.32))
+                                            .frame(height: string == openMIDIs.count - 1 ? 1.5 : string == 0 ? 2.5 : 1.8)
+                                        if isRoot || isInterval {
+                                            Circle()
+                                                .fill(isRoot ? AppPalette.sage : AppPalette.ice)
+                                                .frame(width: 23, height: 23)
+                                                .overlay(Circle().stroke(.white.opacity(0.8), lineWidth: 1))
+                                                .overlay(
+                                                    Text(isRoot ? "1" : "2")
+                                                        .font(.system(size: 9, weight: .bold))
+                                                        .foregroundStyle(AppPalette.charcoal)
+                                                )
+                                                .shadow(color: (isRoot ? AppPalette.sage : AppPalette.ice).opacity(0.35), radius: 5)
+                                        }
                                     }
+                                    .frame(width: 36, height: 31)
+                                    .contentShape(Rectangle())
                                 }
-                                .frame(width: 31, height: 30)
-                                .contentShape(Rectangle())
+                                .buttonStyle(.plain)
                             }
-                            .buttonStyle(.plain)
                         }
                     }
-                    .overlay(alignment: .bottom) {
-                        Rectangle().fill(.white.opacity(0.22)).frame(height: 1).padding(.leading, 30)
-                    }
                 }
-                HStack {
-                    Text("● 1 — основная нота     ● 2 — выбранный интервал")
-                        .font(.system(size: 9)).foregroundStyle(Color.primary.opacity(0.55))
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .overlay(RoundedRectangle(cornerRadius: 5).stroke(Color(red: 0.65, green: 0.43, blue: 0.25).opacity(0.65), lineWidth: 1))
             }
-            .padding(10)
-            .background(Color(red: 0.19, green: 0.12, blue: 0.09), in: RoundedRectangle(cornerRadius: 13))
+            .padding(7)
+            .background(Color(red: 0.12, green: 0.075, blue: 0.05), in: RoundedRectangle(cornerRadius: 12))
         }
     }
-
     private func legendDot(color: Color, title: String) -> some View {
         HStack(spacing: 5) {
             Circle().fill(color).frame(width: 9, height: 9)
@@ -2946,6 +2965,26 @@ struct AudioRoutePicker: UIViewRepresentable {
     func updateUIView(_ uiView: AVRoutePickerView, context: Context) { }
 }
 
+struct ProfileStarShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+        let outerRadius = min(rect.width, rect.height) * 0.5
+        let innerRadius = outerRadius * 0.43
+        var path = Path()
+        for point in 0..<10 {
+            let angle = -Double.pi / 2 + Double(point) * Double.pi / 5
+            let radius = point.isMultiple(of: 2) ? outerRadius : innerRadius
+            let position = CGPoint(
+                x: center.x + CGFloat(cos(angle)) * radius,
+                y: center.y + CGFloat(sin(angle)) * radius
+            )
+            if point == 0 { path.move(to: position) } else { path.addLine(to: position) }
+        }
+        path.closeSubpath()
+        return path
+    }
+}
+
 struct ProfileView: View {
     @ObservedObject var tuner: TunerEngine
     @StateObject private var game = GameStore.shared
@@ -3058,7 +3097,10 @@ struct ProfileView: View {
                 }.font(.subheadline.weight(.semibold))
                 ProgressView(value: xpProgress).tint(AppPalette.sage).scaleEffect(x: 1, y: 1.6, anchor: .center)
                 HStack {
-                    Label("\(game.stars) звёзд", systemImage: "star.fill").foregroundStyle(.yellow)
+                    HStack(spacing: 6) {
+                        ProfileStarShape().fill(Color.yellow).frame(width: 18, height: 18)
+                        Text("\(game.stars) звёзд")
+                    }.foregroundStyle(.yellow)
                     Spacer()
                     Text("До следующего уровня: \(250 - xpInLevel) XP").font(.caption).foregroundStyle(Color.primary.opacity(0.55))
                 }
