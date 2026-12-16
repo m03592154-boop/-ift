@@ -1927,31 +1927,137 @@ struct SecretRoomView: View {
 
 struct FretVisualizerView: View {
     @StateObject private var game = GameStore.shared
-    @State private var tuningName = "Стандартный"
+    @State private var tuningName = "Standard"
+    @State private var showAddTuning = false
+    @State private var showTuningError = false
+    @State private var newTuningName = "Мой строй"
+    @State private var newTuningNotes = "E2 A2 D3 G3 B3 E4"
+    @State private var tuningErrorMessage = "Проверь название и количество нот."
     @AppStorage("ToneGlass.InstrumentType") private var instrumentType = "Электрогитара"
     @AppStorage("ToneGlass.StringCount") private var stringCount = 6
     @AppStorage("ToneGlass.LeftHanded") private var leftHanded = false
+
     private let pitchColors: [Color] = [.red, .orange, .yellow, .green, .mint, .cyan, .blue, .indigo, .purple, .pink, .teal, .brown]
-    private var standardMIDIs: [Int] { GuitarSetup.openMIDINotes(instrumentType: instrumentType, stringCount: stringCount) }
-    private var tuningOptions: [String] { ["Стандартный"] + game.savedTunings.filter { $0.value.count == stringCount }.keys.sorted() }
+    private let builtInTunings: [String: [String]] = [
+        "Standard": ["E2", "A2", "D3", "G3", "B3", "E4"],
+        "Drop D": ["D2", "A2", "D3", "G3", "B3", "E4"],
+        "Drop C": ["C2", "G2", "C3", "F3", "A3", "D4"],
+        "D Standard": ["D2", "G2", "C3", "F3", "A3", "D4"],
+        "Open G": ["D2", "G2", "D3", "G3", "B3", "D4"],
+        "Open D": ["D2", "A2", "D3", "F#3", "A3", "D4"],
+        "Half-step Down": ["Eb2", "Ab2", "Db3", "Gb3", "Bb3", "Eb4"],
+        "7 String Standard": ["B1", "E2", "A2", "D3", "G3", "B3", "E4"],
+        "7 String Drop A": ["A1", "E2", "A2", "D3", "G3", "B3", "E4"],
+        "7 String Drop G": ["G1", "D2", "G2", "C3", "F3", "A3", "D4"],
+        "7 String A Standard": ["A1", "D2", "G2", "C3", "F3", "A3", "D4"],
+        "8 String Standard": ["F#1", "B1", "E2", "A2", "D3", "G3", "B3", "E4"],
+        "8 String Drop E": ["E1", "B1", "E2", "A2", "D3", "G3", "B3", "E4"],
+        "8 String Drop D": ["D1", "A1", "D2", "G2", "C3", "F3", "A3", "D4"],
+        "9 String Standard": ["C#1", "F#1", "B1", "E2", "A2", "D3", "G3", "B3", "E4"],
+        "9 String Drop B": ["B0", "F#1", "B1", "E2", "A2", "D3", "G3", "B3", "E4"]
+    ]
+
+    private var standardMIDIs: [Int] {
+        GuitarSetup.openMIDINotes(instrumentType: instrumentType, stringCount: stringCount)
+    }
+    private var tuningOptions: [String] {
+        let presets = builtInTunings.filter { $0.value.count == stringCount }.keys
+        let custom = game.savedTunings.filter { $0.value.count == stringCount }.keys
+        return Array(Set(presets).union(custom)).sorted()
+    }
     private var currentMIDIs: [Int] {
-        guard tuningName != "Стандартный", let notes = game.savedTunings[tuningName] else { return standardMIDIs }
+        let notes = game.savedTunings[tuningName] ?? builtInTunings[tuningName]
+        guard let notes else { return standardMIDIs }
         let parsed = notes.compactMap(midiNumber(for:))
         return parsed.count == stringCount ? parsed : standardMIDIs
+    }
+
+    private func saveCustomTuning() {
+        let cleanName = newTuningName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let notes = newTuningNotes.split(whereSeparator: \.isWhitespace).map(String.init)
+        let parsed = notes.compactMap(midiNumber(for:))
+        guard !cleanName.isEmpty, notes.count == stringCount, parsed.count == stringCount else {
+            tuningErrorMessage = "Введи название и ровно \(stringCount) нот. Например: E2 A2 D3 G3 B3 E4."
+            showTuningError = true
+            return
+        }
+        guard builtInTunings[cleanName] == nil else {
+            tuningErrorMessage = "Это название занято встроенным строем. Выбери другое."
+            showTuningError = true
+            return
+        }
+        game.savedTunings[cleanName] = notes
+        tuningName = cleanName
+        showAddTuning = false
     }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 15) {
                 screenHeader("Визуализатор грифа", "24 ЛАДА")
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 10) {
                     Text("Строй гитары").font(.caption).foregroundStyle(Color.primary.opacity(0.6))
-                    Picker("Строй", selection: $tuningName) {
-                        ForEach(tuningOptions, id: \.self) { Text($0).tag($0) }
-                    }.pickerStyle(.menu)
-                    Text("Количество струн берётся из раздела «Настройка гитары». Пользовательские строи доступны, если в них столько же нот.")
+                    HStack(spacing: 10) {
+                        Menu {
+                            Section("Базовые строи") {
+                                ForEach(builtInTunings.keys.filter { builtInTunings[$0]?.count == stringCount }.sorted(), id: \.self) { name in
+                                    Button {
+                                        tuningName = name
+                                    } label: {
+                                        if tuningName == name {
+                                            Label(name, systemImage: "checkmark")
+                                        } else {
+                                            Text(name)
+                                        }
+                                    }
+                                }
+                            }
+                            let customNames = game.savedTunings.keys.filter { game.savedTunings[$0]?.count == stringCount }.sorted()
+                            if !customNames.isEmpty {
+                                Section("Мои строи") {
+                                    ForEach(customNames, id: \.self) { name in
+                                        Button {
+                                            tuningName = name
+                                        } label: {
+                                            if tuningName == name {
+                                                Label(name, systemImage: "checkmark")
+                                            } else {
+                                                Text(name)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        } label: {
+                            HStack {
+                                Text(tuningName).font(.subheadline.weight(.semibold))
+                                Spacer()
+                                Image(systemName: "chevron.down").font(.caption.bold())
+                            }
+                            .foregroundStyle(Color.primary)
+                            .padding(12)
+                            .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
+                        }
+                        .frame(maxWidth: .infinity)
+
+                        Button {
+                            newTuningName = "Мой строй"
+                            newTuningNotes = standardMIDIs.map(GuitarSetup.pitchName(for:)).joined(separator: " ")
+                            showAddTuning = true
+                        } label: {
+                            Image(systemName: "plus")
+                                .font(.system(size: 17, weight: .bold))
+                                .foregroundStyle(AppPalette.charcoal)
+                                .frame(width: 44, height: 44)
+                                .background(AppPalette.ice, in: RoundedRectangle(cornerRadius: 12))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Добавить пользовательский строй")
+                    }
+                    Text("Выбрано: \(stringCount) струн. В списке показаны только строи с таким же количеством нот.")
                         .font(.caption2).foregroundStyle(Color.primary.opacity(0.5))
-                }.padding(14).glassCard()
+                }
+                .padding(14).glassCard()
 
                 VStack(alignment: .leading, spacing: 9) {
                     Text("Гриф · свайпай по горизонтали").font(.headline)
@@ -1995,9 +2101,30 @@ struct FretVisualizerView: View {
                 }.padding(13).glassCard()
             }.padding(18)
         }
-        .onChange(of: stringCount) { _, _ in tuningName = "Стандартный" }
-        .onChange(of: instrumentType) { _, _ in tuningName = "Стандартный" }
-        .onChange(of: tuningOptions) { _, options in if !options.contains(tuningName) { tuningName = "Стандартный" } }
+        .alert("Добавить свой строй", isPresented: $showAddTuning) {
+            TextField("Название строя", text: $newTuningName)
+            TextField("Ноты через пробел", text: $newTuningNotes)
+            Button("Отмена", role: .cancel) { }
+            Button("Сохранить") { saveCustomTuning() }
+        } message: {
+            Text("Введи ноты от самой толстой струны к самой тонкой. Нужно ровно \(stringCount) нот, например E2 A2 D3 G3 B3 E4.")
+        }
+        .alert("Не удалось добавить строй", isPresented: $showTuningError) {
+            Button("Понятно", role: .cancel) { }
+        } message: {
+            Text(tuningErrorMessage)
+        }
+        .onChange(of: stringCount) { _, _ in
+            tuningName = tuningOptions.first ?? "Standard"
+            newTuningNotes = standardMIDIs.map(GuitarSetup.pitchName(for:)).joined(separator: " ")
+        }
+        .onChange(of: instrumentType) { _, _ in
+            tuningName = tuningOptions.first ?? "Standard"
+            newTuningNotes = standardMIDIs.map(GuitarSetup.pitchName(for:)).joined(separator: " ")
+        }
+        .onChange(of: tuningOptions) { _, options in
+            if !options.contains(tuningName) { tuningName = options.first ?? "Standard" }
+        }
     }
 }
 
