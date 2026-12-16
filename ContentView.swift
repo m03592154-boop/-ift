@@ -304,11 +304,22 @@ struct TunerView: View {
         "D Standard":["D₂","G₂","C₃","F₃","A₃","D₄"],
         "Open G":["D₂","G₂","D₃","G₃","B₃","D₄"],
         "Open D":["D₂","A₂","D₃","F♯₃","A₃","D₄"],
-        "Half-step Down":["E♭₂","A♭₂","D♭₃","G♭₃","B♭₃","E♭₄"]
+        "Half-step Down":["E♭₂","A♭₂","D♭₃","G♭₃","B♭₃","E♭₄"],
+        "7 String Standard":["B₁","E₂","A₂","D₃","G₃","B₃","E₄"],
+        "7 String Drop A":["A₁","E₂","A₂","D₃","G₃","B₃","E₄"],
+        "7 String Drop G":["G₁","D₂","G₂","C₃","F₃","A₃","D₄"],
+        "7 String A Standard":["A₁","D₂","G₂","C₃","F₃","A₃","D₄"],
+        "8 String Standard":["F♯₁","B₁","E₂","A₂","D₃","G₃","B₃","E₄"],
+        "8 String Drop E":["E₁","B₁","E₂","A₂","D₃","G₃","B₃","E₄"],
+        "8 String Drop D":["D₁","A₁","D₂","G₂","C₃","F₃","A₃","D₄"],
+        "9 String Standard":["C♯₁","F♯₁","B₁","E₂","A₂","D₃","G₃","B₃","E₄"],
+        "9 String Drop B":["B₀","F♯₁","B₁","E₂","A₂","D₃","G₃","B₃","E₄"]
     ]
     private var standardMIDIs: [Int] { GuitarSetup.openMIDINotes(instrumentType: instrumentType, stringCount: stringCount) }
     private var standardNotes: [String] { standardMIDIs.map(GuitarSetup.noteName(for:)) }
-    private var availablePresetNames: [String] { stringCount == 6 ? builtIn.keys.sorted() : ["Standard"] }
+    private var availablePresetNames: [String] {
+        builtIn.filter { $0.value.count == stringCount }.keys.sorted()
+    }
     private func notesForTuning(_ name: String) -> [String] {
         if let saved = game.savedTunings[name], saved.count == stringCount { return saved }
         if let preset = builtIn[name], preset.count == stringCount { return preset }
@@ -2149,27 +2160,9 @@ struct SettingsView: View {
                     NavigationLink { GuitarSettingsView(tuner: tuner) } label: {
                         settingsCard("Настройка гитары", "Инструмент, струны и калибровка", "guitars.fill")
                     }
-                    NavigationLink {
-                        AppearanceSettingsView(theme: $appearanceTheme, size: $interfaceSize, animations: $animationsEnabled)
-                    } label: {
-                        settingsCard("Внешний вид", "Тема, размер интерфейса и анимации", "paintbrush.pointed.fill")
-                    }
                     NavigationLink { AudioOutputSettingsView() } label: {
                         settingsCard("Вывод звука", "Динамик, наушники и Bluetooth", "speaker.wave.2.fill")
                     }
-                    VStack(alignment: .leading, spacing: 10) {
-                        Label("Сброс настроек", systemImage: "arrow.counterclockwise").font(.headline)
-                        Text("Вернуть параметры приложения к исходным. Прогресс Академии и сохранённые материалы не затрагиваются.")
-                            .font(.caption).foregroundStyle(Color.primary.opacity(0.55))
-                        Button(role: .destructive) { showReset = true } label: {
-                            Text("Сбросить настройки")
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 12)
-                                .background(Color.red.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(16).glassCard()
                     VStack(alignment: .leading, spacing: 8) {
                         Label("Информация", systemImage: "info.circle").font(.headline)
                         Text("Tone Glass · версия 1.0\nГитарный тюнер и музыкальная академия.")
@@ -2291,35 +2284,6 @@ struct GuitarSettingsView: View {
     }
 }
 
-struct AppearanceSettingsView: View {
-    @Binding var theme: String
-    @Binding var size: String
-    @Binding var animations: Bool
-    var body: some View {
-        Form {
-            Section("Тема") {
-                Picker("Оформление", selection: $theme) {
-                    Text("Тёмная").tag("Тёмная")
-                    Text("Светлая").tag("Светлая")
-                }
-                .pickerStyle(.segmented)
-            }
-            Section("Размер интерфейса") {
-                Picker("Размер элементов", selection: $size) {
-                    Text("Компактный").tag("Компактный")
-                    Text("Обычный").tag("Обычный")
-                    Text("Увеличенный").tag("Увеличенный")
-                }
-            }
-            Section("Анимации") { Toggle("Плавные анимации", isOn: $animations) }
-        }
-        .scrollContentBackground(.hidden)
-        .background(Color.clear)
-        .foregroundStyle(Color.primary)
-        .navigationTitle("Внешний вид").navigationBarTitleDisplayMode(.inline)
-    }
-}
-
 struct AudioOutputSettingsView: View {
     var body: some View {
         Form {
@@ -2352,6 +2316,7 @@ struct ProfileView: View {
     @State private var selectedSection = 0
     @State private var customAvatarColor = Color(red: 0.45, green: 0.61, blue: 0.47)
     @State private var showAcademyReset = false
+    @State private var showSettingsReset = false
     private let avatarColors: [Color] = [
         Color(red: 0.03, green: 0.47, blue: 0.88),
         Color(red: 0.16, green: 0.76, blue: 0.34),
@@ -2399,6 +2364,26 @@ struct ProfileView: View {
             Button("Сбросить", role: .destructive) { game.resetAcademy() }
         } message: {
             Text("Будут удалены пройденные уроки, XP, звёзды, достижения и история обучения. Пользовательские строи, табулатуры, аккорды и последовательности останутся.")
+        }
+        .alert("Сбросить настройки?", isPresented: $showSettingsReset) {
+            Button("Отмена", role: .cancel) { }
+            Button("Сбросить", role: .destructive) {
+                UserDefaults.standard.removeObject(forKey: "ToneGlass.AppearanceTheme")
+                UserDefaults.standard.removeObject(forKey: "ToneGlass.InterfaceSize")
+                UserDefaults.standard.removeObject(forKey: "ToneGlass.Animations")
+                UserDefaults.standard.removeObject(forKey: "ToneGlass.AutoSensitivity")
+                UserDefaults.standard.removeObject(forKey: "ToneGlass.InputSensitivity")
+                UserDefaults.standard.removeObject(forKey: "ToneGlass.NoiseReduction")
+                UserDefaults.standard.removeObject(forKey: "ToneGlass.InstrumentType")
+                UserDefaults.standard.removeObject(forKey: "ToneGlass.StringCount")
+                UserDefaults.standard.removeObject(forKey: "ToneGlass.LeftHanded")
+                tuner.referenceFrequency = 440
+                tuner.inputSensitivity = 0.5
+                tuner.noiseReduction = true
+                tuner.automaticSensitivity = true
+            }
+        } message: {
+            Text("Параметры приложения вернутся к исходным. Прогресс Академии и сохранённые материалы останутся.")
         }
     }
 
@@ -2484,7 +2469,13 @@ struct ProfileView: View {
                     .foregroundStyle(.red)
                     .background(.red.opacity(0.10), in: RoundedRectangle(cornerRadius: 16))
             }
-            .padding(.top, 6)
+            Button(role: .destructive) { showSettingsReset = true } label: {
+                Label("Сбросить настройки", systemImage: "gearshape.2")
+                    .font(.headline).frame(maxWidth: .infinity).padding(16)
+                    .foregroundStyle(.red)
+                    .background(.red.opacity(0.10), in: RoundedRectangle(cornerRadius: 16))
+            }
+            .padding(.top, 2)
         }
     }
 
