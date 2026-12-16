@@ -2151,7 +2151,7 @@ struct SettingsView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 13) {
                     screenHeader("Настройки", "TONE GLASS")
-                    NavigationLink { ProfileView() } label: {
+                    NavigationLink { ProfileView(tuner: tuner) } label: {
                         settingsCard("Профиль", "\(game.level) уровень · \(game.xp) XP · \(game.stars) ⭐", "person.crop.circle.fill")
                     }
                     NavigationLink { SoundMicSettingsView(tuner: tuner) } label: {
@@ -2309,6 +2309,7 @@ struct AudioRoutePicker: UIViewRepresentable {
 }
 
 struct ProfileView: View {
+    @ObservedObject var tuner: TunerEngine
     @StateObject private var game = GameStore.shared
     @AppStorage("ToneGlass.ProfileNickname") private var nickname = "Игрок"
     @AppStorage("ToneGlass.ProfileAvatarColor") private var avatarColor = 0
