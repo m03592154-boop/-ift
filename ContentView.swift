@@ -1366,24 +1366,24 @@ struct AcademyView: View {
             HStack {
                 Button { selectedWorld = nil } label: { Label("Острова", systemImage: "chevron.left") }
                 Spacer()
-                Text("МИР \\(world) ИЗ 1").font(.caption2.bold()).tracking(1).foregroundStyle(worldColor(world))
+                Text("МИР \(world) ИЗ 1").font(.caption2.bold()).tracking(1).foregroundStyle(worldColor(world))
             }.padding(.horizontal, 18).padding(.top, 12)
             HStack(alignment: .center) {
                 VStack(alignment: .leading, spacing: 5) {
                     Text(worlds[world-1]).font(.title2.bold()).lineLimit(2)
-                    Text("\\(count)/10 уроков · Серия \\(game.streakDays) дн.").font(.caption).foregroundStyle(.secondary)
+                    Text("\(count)/10 уроков · Серия \(game.streakDays) дн.").font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Label("\\(game.stars)", systemImage: "star.fill").foregroundStyle(.yellow)
+                Label("\(game.stars)", systemImage: "star.fill").foregroundStyle(.yellow)
             }.padding(.horizontal, 18).padding(.top, 18)
             ProgressView(value: Double(count), total: 10).tint(worldColor(world)).padding(.horizontal, 18).padding(.top, 12)
             Spacer(minLength: 16)
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(alignment: .center, spacing: 0) {
-                        ForEach(1...10, id: \\.self) { level in
-                            let done = game.completedLevels.contains("\\(world)-\\(level)")
-                            let partial = game.partialLevels.contains("\\(world)-\\(level)")
+                        ForEach(1...10, id: \.self) { level in
+                            let done = game.completedLevels.contains("\(world)-\(level)")
+                            let partial = game.partialLevels.contains("\(world)-\(level)")
                             let open = level <= current || done
                             VStack(spacing: 10) {
                                 Button {
@@ -1404,10 +1404,10 @@ struct AcademyView: View {
                                     }.scaleEffect(level == current && !done ? 1.06 : 1)
                                         .shadow(color: level == current && !done ? worldColor(world).opacity(0.42) : .clear, radius: 16)
                                 }.buttonStyle(.plain).disabled(!open)
-                                Text(level == 10 ? "БОСС" : "УРОК \\(level)").font(.caption.bold()).foregroundStyle(open ? Color.primary : .secondary)
+                                Text(level == 10 ? "БОСС" : "УРОК \(level)").font(.caption.bold()).foregroundStyle(open ? Color.primary : .secondary)
                                 if done {
                                     HStack(spacing: 2) {
-                                        ForEach(0..<(game.academyLessonStars["\\(world)-\\(level)"] ?? 3), id: \\.self) { _ in
+                                        ForEach(0..<(game.academyLessonStars["\(world)-\(level)"] ?? 3), id: \.self) { _ in
                                             Image(systemName: "star.fill").font(.system(size: 10)).foregroundStyle(.yellow)
                                         }
                                     }
@@ -1421,7 +1421,7 @@ struct AcademyView: View {
                                 Rectangle().fill(Color.clear).frame(width: 34, height: 3)
                                     .overlay {
                                         HStack(spacing: 5) {
-                                            ForEach(0..<5, id: \\.self) { _ in
+                                            ForEach(0..<5, id: \.self) { _ in
                                                 Circle().fill(level < current ? worldColor(world).opacity(0.9) : Color.gray.opacity(0.48)).frame(width: 4, height: 4)
                                             }
                                         }
