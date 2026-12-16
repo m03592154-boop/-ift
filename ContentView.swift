@@ -304,11 +304,20 @@ struct TunerView: View {
         "D Standard":["D₂","G₂","C₃","F₃","A₃","D₄"],
         "Open G":["D₂","G₂","D₃","G₃","B₃","D₄"],
         "Open D":["D₂","A₂","D₃","F♯₃","A₃","D₄"],
-        "Half-step Down":["E♭₂","A♭₂","D♭₃","G♭₃","B♭₃","E♭₄"]
+        "Half-step Down":["E♭₂","A♭₂","D♭₃","G♭₃","B♭₃","E♭₄"],
+        "Standard 7":["B₁","E₂","A₂","D₃","G₃","B₃","E₄"],
+        "Drop A 7":["A₁","E₂","A₂","D₃","G₃","B₃","E₄"],
+        "Drop G 7":["G₁","D₂","G₂","C₃","F₃","A₃","D₄"],
+        "Standard 8":["F♯₁","B₁","E₂","A₂","D₃","G₃","B₃","E₄"],
+        "Drop E 8":["E₁","B₁","E₂","A₂","D₃","G₃","B₃","E₄"],
+        "Drop D 8":["D₁","A₁","D₂","G₂","C₃","F₃","A₃","D₄"],
+        "Standard 9":["C♯₁","F♯₁","B₁","E₂","A₂","D₃","G₃","B₃","E₄"],
+        "Drop B 9":["B₀","F♯₁","B₁","E₂","A₂","D₃","G₃","B₃","E₄"],
+        "Drop A 9":["A₀","E₁","A₁","D₂","G₂","C₃","F₃","A₃","D₄"]
     ]
     private var standardMIDIs: [Int] { GuitarSetup.openMIDINotes(instrumentType: instrumentType, stringCount: stringCount) }
     private var standardNotes: [String] { standardMIDIs.map(GuitarSetup.noteName(for:)) }
-    private var availablePresetNames: [String] { stringCount == 6 ? builtIn.keys.sorted() : ["Standard"] }
+    private var availablePresetNames: [String] { builtIn.filter { $0.value.count == stringCount }.keys.sorted() }
     private func notesForTuning(_ name: String) -> [String] {
         if let saved = game.savedTunings[name], saved.count == stringCount { return saved }
         if let preset = builtIn[name], preset.count == stringCount { return preset }
@@ -1280,45 +1289,69 @@ struct AcademyView: View {
     }
 
     private var worldSelection: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 15) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("TONE GLASS ACADEMY").font(.caption2.bold()).tracking(2).foregroundStyle(AppPalette.ice)
-                        Text("Академия").font(.largeTitle.bold())
-                        Text("Один мир · 10 уроков").font(.caption).foregroundStyle(Color.primary.opacity(0.58))
-                    }
-                    Spacer()
-                    VStack(spacing: 4) {
-                        Label("\(game.stars)", systemImage: "star.fill").foregroundStyle(.yellow)
-                        Label("\(game.streakDays) дн.", systemImage: "flame.fill").font(.caption2).foregroundStyle(.orange)
-                    }
-                }
-                ForEach(1...1, id: \.self) { world in
-                    let done = completed(world)
-                    let open = unlocked(world)
-                    Button {
-                        guard open else { return }
-                        selectedWorld = world
-                    } label: {
-                        HStack(spacing: 14) {
-                            IslandArtwork(world: world-1).frame(width: 112, height: 100)
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text("МИР \(world)").font(.caption2.bold()).tracking(1.3).foregroundStyle(worldColor(world))
-                                Text(worlds[world-1]).font(.headline).foregroundStyle(Color.primary)
-                                Text("\(done)/10 уроков").font(.caption).foregroundStyle(Color.primary.opacity(0.58))
-                                ProgressView(value: Double(done), total: 10).tint(worldColor(world))
-                                if !open { Text("Заверши предыдущий мир, чтобы открыть этот").font(.caption2).foregroundStyle(.secondary) }
-                            }
-                            Spacer(minLength: 0)
-                            Image(systemName: open ? (done == 10 ? "checkmark.seal.fill" : "chevron.right") : "lock.fill")
-                                .foregroundStyle(open ? worldColor(world) : .secondary)
+        GeometryReader { geometry in
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(spacing: 22) {
+                    HStack(alignment: .top) {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("TONE GLASS ACADEMY").font(.caption2.bold()).tracking(2).foregroundStyle(AppPalette.ice)
+                            Text("Академия").font(.largeTitle.bold())
+                            Text("Выбери остров, чтобы продолжить обучение").font(.caption).foregroundStyle(Color.primary.opacity(0.58))
                         }
-                        .padding(12).glassCard().opacity(open ? 1 : 0.68)
+                        Spacer()
+                        VStack(alignment: .trailing, spacing: 7) {
+                            Label("\(game.stars)", systemImage: "star.fill").foregroundStyle(.yellow)
+                            Label("\(game.streakDays) дн.", systemImage: "flame.fill").font(.caption).foregroundStyle(.orange)
+                        }
+                    }.padding(.horizontal, 20)
+                    Spacer(minLength: 8)
+                    ForEach(1...1, id: \.self) { world in
+                        let done = completed(world)
+                        let open = unlocked(world)
+                        Button {
+                            guard open else { return }
+                            withAnimation(.spring(response: 0.48, dampingFraction: 0.82)) { selectedWorld = world }
+                        } label: {
+                            VStack(spacing: 12) {
+                                ZStack {
+                                    RoundedRectangle(cornerRadius: 30, style: .continuous)
+                                        .fill(LinearGradient(colors: [worldColor(world).opacity(0.22), AppPalette.charcoal.opacity(0.48)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                                        .frame(height: 245)
+                                    Circle().fill(worldColor(world).opacity(0.18)).frame(width: 210, height: 210).blur(radius: 28).offset(y: 8)
+                                    IslandArtwork(world: world - 1).frame(width: 280, height: 205).scaleEffect(1.28)
+                                        .shadow(color: worldColor(world).opacity(0.32), radius: 22, y: 12)
+                                    VStack {
+                                        HStack {
+                                            Label("МИР 1", systemImage: "sparkles").font(.caption2.bold()).tracking(1)
+                                                .padding(.horizontal, 11).padding(.vertical, 7).background(.ultraThinMaterial, in: Capsule())
+                                            Spacer()
+                                            Image(systemName: open ? "arrow.up.right.circle.fill" : "lock.fill")
+                                                .font(.title2).foregroundStyle(open ? worldColor(world) : .secondary)
+                                        }
+                                        Spacer()
+                                        HStack { Spacer()
+                                            Text("\(done)/10").font(.caption.bold()).padding(.horizontal, 10).padding(.vertical, 6)
+                                                .background(.ultraThinMaterial, in: Capsule())
+                                        }
+                                    }.padding(16)
+                                }
+                                VStack(spacing: 7) {
+                                    Text(worlds[world-1]).font(.title3.bold()).multilineTextAlignment(.center)
+                                    ProgressView(value: Double(done), total: 10).tint(worldColor(world)).padding(.horizontal, 14)
+                                    Text(open ? "Нажми на остров, чтобы войти" : "Заверши предыдущий остров")
+                                        .font(.caption).foregroundStyle(Color.primary.opacity(0.58))
+                                }
+                            }
+                            .padding(14).frame(maxWidth: 430)
+                            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 30, style: .continuous).stroke(worldColor(world).opacity(0.34), lineWidth: 1))
+                            .shadow(color: worldColor(world).opacity(0.16), radius: 20, y: 9)
+                            .opacity(open ? 1 : 0.62)
+                        }.buttonStyle(.plain).disabled(!open).padding(.horizontal, 20)
                     }
-                    .buttonStyle(.plain).disabled(!open)
-                }
-            }.padding(.horizontal, 14).padding(.top, 8).padding(.bottom, 24)
+                    Spacer(minLength: 14)
+                }.frame(minHeight: geometry.size.height).padding(.vertical, 18)
+            }
         }
     }
 
@@ -1329,64 +1362,89 @@ struct AcademyView: View {
     @ViewBuilder private func worldPath(_ world: Int) -> some View {
         let count = completed(world)
         let current = currentLevel(world)
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                HStack {
-                    Button { selectedWorld = nil } label: { Label("Академия", systemImage: "chevron.left") }
-                    Spacer()
-                    Text("Мир \(world) из 1").font(.caption).foregroundStyle(.secondary)
+        VStack(spacing: 0) {
+            HStack {
+                Button { selectedWorld = nil } label: { Label("Острова", systemImage: "chevron.left") }
+                Spacer()
+                Text("МИР \\(world) ИЗ 1").font(.caption2.bold()).tracking(1).foregroundStyle(worldColor(world))
+            }.padding(.horizontal, 18).padding(.top, 12)
+            HStack(alignment: .center) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(worlds[world-1]).font(.title2.bold()).lineLimit(2)
+                    Text("\\(count)/10 уроков · Серия \\(game.streakDays) дн.").font(.caption).foregroundStyle(.secondary)
                 }
-                HStack {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(worlds[world-1]).font(.title2.bold())
-                        Text("\(count)/10 уроков · Серия \(game.streakDays) дн.").font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Label("\(game.stars)", systemImage: "star.fill").foregroundStyle(.yellow)
-                }
-                ProgressView(value: Double(count), total: 10).tint(worldColor(world))
-                ScrollViewReader { proxy in
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(alignment: .center, spacing: 10) {
-                            ForEach(1...10, id: \.self) { level in
-                                let done = game.completedLevels.contains("\(world)-\(level)")
-                                let partial = game.partialLevels.contains("\(world)-\(level)")
-                                let open = level <= current || done
-                                VStack(spacing: 7) {
-                                    Button {
-                                        guard open else { return }
-                                        selectedLevel = level
-                                    } label: {
-                                        ZStack {
-                                            Circle().fill(done ? worldColor(world).opacity(0.28) : partial ? Color.orange.opacity(0.2) : open ? worldColor(world).opacity(0.15) : Color.gray.opacity(0.12))
-                                                .frame(width: level == 10 ? 78 : 66, height: level == 10 ? 78 : 66)
-                                            Circle().stroke(done ? worldColor(world) : partial ? .orange : open ? worldColor(world) : Color.gray.opacity(0.25), style: StrokeStyle(lineWidth: 2, dash: done ? [] : [4,3]))
-                                                .frame(width: level == 10 ? 78 : 66, height: level == 10 ? 78 : 66)
-                                            Image(systemName: level == 10 ? "crown.fill" : done ? "checkmark" : partial ? "arrow.clockwise" : open ? "play.fill" : "lock.fill")
-                                                .font(.title3.bold()).foregroundStyle(done ? worldColor(world) : open ? worldColor(world) : .secondary)
+                Spacer()
+                Label("\\(game.stars)", systemImage: "star.fill").foregroundStyle(.yellow)
+            }.padding(.horizontal, 18).padding(.top, 18)
+            ProgressView(value: Double(count), total: 10).tint(worldColor(world)).padding(.horizontal, 18).padding(.top, 12)
+            Spacer(minLength: 16)
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .center, spacing: 0) {
+                        ForEach(1...10, id: \\.self) { level in
+                            let done = game.completedLevels.contains("\\(world)-\\(level)")
+                            let partial = game.partialLevels.contains("\\(world)-\\(level)")
+                            let open = level <= current || done
+                            VStack(spacing: 10) {
+                                Button {
+                                    guard open else { return }
+                                    selectedLevel = level
+                                } label: {
+                                    ZStack {
+                                        Circle().fill(done ? worldColor(world).opacity(0.30) : partial ? Color.orange.opacity(0.20) : open ? worldColor(world).opacity(0.17) : Color.gray.opacity(0.12))
+                                            .frame(width: level == 10 ? 108 : 94, height: level == 10 ? 108 : 94)
+                                        Circle().stroke(done ? worldColor(world) : partial ? .orange : open ? worldColor(world) : Color.gray.opacity(0.34),
+                                            style: StrokeStyle(lineWidth: 3, dash: done ? [] : [6, 5]))
+                                            .frame(width: level == 10 ? 108 : 94, height: level == 10 ? 108 : 94)
+                                        Circle().stroke(.white.opacity(0.12), lineWidth: 1)
+                                            .frame(width: level == 10 ? 94 : 82, height: level == 10 ? 94 : 82)
+                                        Image(systemName: level == 10 ? "crown.fill" : done ? "checkmark" : partial ? "arrow.clockwise" : open ? "play.fill" : "lock.fill")
+                                            .font(.system(size: level == 10 ? 31 : 27, weight: .bold))
+                                            .foregroundStyle(done ? worldColor(world) : open ? worldColor(world) : .secondary)
+                                    }.scaleEffect(level == current && !done ? 1.06 : 1)
+                                        .shadow(color: level == current && !done ? worldColor(world).opacity(0.42) : .clear, radius: 16)
+                                }.buttonStyle(.plain).disabled(!open)
+                                Text(level == 10 ? "БОСС" : "УРОК \\(level)").font(.caption.bold()).foregroundStyle(open ? Color.primary : .secondary)
+                                if done {
+                                    HStack(spacing: 2) {
+                                        ForEach(0..<(game.academyLessonStars["\\(world)-\\(level)"] ?? 3), id: \\.self) { _ in
+                                            Image(systemName: "star.fill").font(.system(size: 10)).foregroundStyle(.yellow)
                                         }
-                                    }.buttonStyle(.plain).disabled(!open)
-                                    Text(level == 10 ? "БОСС" : "Урок \(level)").font(.caption2.bold()).foregroundStyle(open ? Color.primary : .secondary)
-                                    if done {
-                                        HStack(spacing: 1) { ForEach(0..<(game.academyLessonStars["\(world)-\(level)"] ?? 3), id: \.self) { _ in Image(systemName: "star.fill").font(.system(size: 8)).foregroundStyle(.yellow) } }
-                                    } else if level == current { Text("Начать").font(.caption2.bold()).foregroundStyle(worldColor(world)) }
-                                }.id(level).frame(width: 80).offset(y: level.isMultiple(of: 2) ? 10 : -6)
-                                if level < 10 {
-                                    HStack(spacing: 3) { ForEach(0..<4, id: \.self) { _ in Circle().fill(level < current ? worldColor(world) : Color.gray.opacity(0.3)).frame(width: 3, height: 3) } }
+                                    }
+                                } else if level == current {
+                                    Text("НАЧАТЬ").font(.caption2.bold()).tracking(1).foregroundStyle(worldColor(world))
+                                } else {
+                                    Text("ЗАКРЫТО").font(.system(size: 9, weight: .medium)).foregroundStyle(.secondary)
                                 }
+                            }.frame(width: 118).id(level)
+                            if level < 10 {
+                                Rectangle().fill(Color.clear).frame(width: 34, height: 3)
+                                    .overlay {
+                                        HStack(spacing: 5) {
+                                            ForEach(0..<5, id: \\.self) { _ in
+                                                Circle().fill(level < current ? worldColor(world).opacity(0.9) : Color.gray.opacity(0.48)).frame(width: 4, height: 4)
+                                            }
+                                        }
+                                    }.offset(y: -18)
                             }
-                        }.padding(.vertical, 12).padding(.horizontal, 4)
-                    }
-                    .onAppear { DispatchQueue.main.asyncAfter(deadline: .now()+0.15) { proxy.scrollTo(current, anchor: .center) } }
-                    .onChange(of: current) { value in withAnimation(.easeInOut(duration: 0.35)) { proxy.scrollTo(value, anchor: .center) } }
-                }.padding(12).glassCard()
-                if count == 10 {
-                    Button { showSecret = true } label: {
-                        Label("Секретное испытание", systemImage: "door.left.hand.open").frame(maxWidth: .infinity).padding(14)
-                    }.buttonStyle(.borderedProminent).tint(worldColor(world))
+                        }
+                    }.frame(maxHeight: .infinity).padding(.horizontal, 22)
                 }
-            }.padding(.horizontal, 14).padding(.top, 8).padding(.bottom, 24)
-        }
+                .onAppear { DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { proxy.scrollTo(current, anchor: .center) } }
+                .onChange(of: current) { _, value in withAnimation(.easeInOut(duration: 0.38)) { proxy.scrollTo(value, anchor: .center) } }
+            }
+            .frame(height: 230)
+            .background {
+                RoundedRectangle(cornerRadius: 26, style: .continuous).fill(.ultraThinMaterial)
+                    .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).stroke(worldColor(world).opacity(0.22), lineWidth: 1))
+            }.padding(.horizontal, 10)
+            Spacer(minLength: 16)
+            if count == 10 {
+                Button { showSecret = true } label: {
+                    Label("Секретное испытание", systemImage: "door.left.hand.open").frame(maxWidth: .infinity).padding(14)
+                }.buttonStyle(.borderedProminent).tint(worldColor(world)).padding(.horizontal, 18).padding(.bottom, 12)
+            }
+        }.frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
