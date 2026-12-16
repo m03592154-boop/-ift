@@ -201,8 +201,8 @@ final class GameStore: ObservableObject {
 
 }
 
-let worlds = ["Закрепляем Em и Am, добавляем новые аккорды"]
-let worldSymbols = ["guitars.fill"]
+let worlds = ["Знакомство с гитарой", "Первые аккорды", "Ноты на всех струнах", "Ритм и бой", "Первая песня"]
+let worldSymbols = ["sun.max.fill", "music.note", "sparkles", "metronome.fill", "guitars.fill"]
 let secretPrices = [30, 50, 70, 90, 120]
 let achievementNames = [
     "Первые шаги", "Первый мир", "Двадцать уроков", "Аккордовый новичок", "Аккордовый мастер",
@@ -883,7 +883,7 @@ struct FretboardEditor: View {
             VStack(spacing: 0) {
                 HStack(spacing: 0) {
                     Text(" ").frame(width: 34)
-                    ForEach(0...fretCount, id: \.self) { fret in Text("\(fret)").font(.system(size: 9, weight: .medium)).foregroundStyle(Color.primary.opacity(0.65)).frame(width: 36, height: 22) }
+                    ForEach(0...fretCount, id: \.self) { fret in Text(fret == 0 ? "Откр." : "\(fret)").font(.system(size: 9, weight: .medium)).foregroundStyle(Color.primary.opacity(0.65)).frame(width: 36, height: 22) }
                 }
                 VStack(spacing: 0) {
                     ForEach(openMIDIs.indices.reversed(), id: \.self) { string in
@@ -914,34 +914,109 @@ struct FretboardEditor: View {
 struct ChordDiagram: View {
     let frets: [Int]
     @AppStorage("ToneGlass.StringCount") private var stringCount = 6
+
     private var displayFrets: [Int] {
-        if stringCount > frets.count { return Array(repeating: -1, count: stringCount - frets.count) + frets }
+        if stringCount > frets.count {
+            return Array(repeating: -1, count: stringCount - frets.count) + frets
+        }
         return Array(frets.suffix(stringCount))
     }
     private var positiveFrets: [Int] { displayFrets.filter { $0 > 0 } }
     private var baseFret: Int { max(1, positiveFrets.min() ?? 1) }
+    private var fingerNumbers: [Int: Int] {
+        let values = Array(Set(positiveFrets)).sorted()
+        return Dictionary(uniqueKeysWithValues: values.enumerated().map { ($0.element, $0.offset + 1) })
+    }
+    private var barreFrets: [Int] {
+        let groups = Dictionary(grouping: displayFrets.indices.filter { displayFrets[$0] > 0 }, by: { displayFrets[$0] })
+        return groups.compactMap { fret, indices in indices.count >= 2 ? fret : nil }.sorted()
+    }
+
     var body: some View {
-        VStack(spacing: 6) {
-            HStack(spacing: 12) {
-                ForEach(displayFrets.indices, id: \.self) { i in
-                    Text(displayFrets[i] == -1 ? "×" : displayFrets[i] == 0 ? "○" : "●").font(.title3).foregroundStyle(displayFrets[i] > 0 ? AppPalette.ice : .white.opacity(0.7))
-                }
+        VStack(spacing: 8) {
+            Text("Аппликатура · 5 ладов").font(.caption.bold()).foregroundStyle(.secondary)
+            if baseFret > 1 {
+                Text("Позиция от \(baseFret)-го лада").font(.caption2).foregroundStyle(AppPalette.ice)
             }
-            if baseFret > 1 { Text("Позиция от \(baseFret)-го лада").font(.caption2).foregroundStyle(AppPalette.ice) }
-            ForEach(0..<5, id: \.self) { row in
-                HStack(spacing: 12) {
-                    ForEach(displayFrets.indices, id: \.self) { col in
-                        ZStack {
-                            Rectangle().fill(.white.opacity(row == 0 ? 0.48 : 0.22)).frame(height: row == 0 ? 2 : 1)
-                            if displayFrets[col] > 0 && displayFrets[col] == baseFret + row {
-                                Circle().fill(AppPalette.ice).frame(width: 17, height: 17)
-                                    .overlay(Text("\(min(4, Array(Set(positiveFrets)).sorted().firstIndex(of: displayFrets[col]) ?? 0) + 1)").font(.system(size: 9, weight: .bold)).foregroundStyle(AppPalette.charcoal))
+            GeometryReader { proxy in
+                let width = proxy.size.width
+                let height = proxy.size.height
+                let stringGap = width / CGFloat(max(1, displayFrets.count - 1))
+                let fretGap = height / 5
+                ZStack {
+                    RoundedRectangle(cornerRadius: 8)
+                        .fill(Color(red: 0.20, green: 0.12, blue: 0.08))
+                    ForEach(0..<displayFrets.count, id: \.self) { stringIndex in
+                        Path { path in
+                            let x = CGFloat(stringIndex) * stringGap
+                            path.move(to: CGPoint(x: x, y: 0))
+                            path.addLine(to: CGPoint(x: x, y: height))
+                        }
+                        .stroke(Color(red: 0.78, green: 0.68, blue: 0.52).opacity(0.85),
+                                lineWidth: stringIndex == 0 || stringIndex == displayFrets.count - 1 ? 2.2 : 1.2)
+                    }
+                    ForEach(0...5, id: \.self) { fretLine in
+                        Path { path in
+                            let y = CGFloat(fretLine) * fretGap
+                            path.move(to: CGPoint(x: 0, y: y))
+                            path.addLine(to: CGPoint(x: width, y: y))
+                        }
+                        .stroke(.white.opacity(fretLine == 0 && baseFret == 1 ? 0.95 : 0.38),
+                                lineWidth: fretLine == 0 && baseFret == 1 ? 4 : 1.2)
+                    }
+                    ForEach(displayFrets.indices, id: \.self) { stringIndex in
+                        let fret = displayFrets[stringIndex]
+                        if fret == 0 || fret == -1 {
+                            Text(fret == 0 ? "○" : "×")
+                                .font(.system(size: 15, weight: .medium))
+                                .foregroundStyle(.white.opacity(0.85))
+                                .position(x: CGFloat(stringIndex) * stringGap, y: -12)
+                        } else {
+                            let row = fret - baseFret
+                            if row >= 0 && row < 5 {
+                                Circle()
+                                    .fill(AppPalette.ice)
+                                    .frame(width: 19, height: 19)
+                                    .overlay(
+                                        Text("\(fingerNumbers[fret] ?? 1)")
+                                            .font(.system(size: 9, weight: .bold))
+                                            .foregroundStyle(AppPalette.charcoal)
+                                    )
+                                    .position(
+                                        x: CGFloat(stringIndex) * stringGap,
+                                        y: (CGFloat(row) + 0.5) * fretGap
+                                    )
                             }
-                        }.frame(width: 24, height: 22)
+                        }
+                    }
+                    ForEach(barreFrets, id: \.self) { fret in
+                        let indices = displayFrets.indices.filter { displayFrets[$0] == fret }
+                        if let first = indices.first, let last = indices.last, last > first {
+                            Capsule()
+                                .fill(AppPalette.ice.opacity(0.95))
+                                .frame(width: CGFloat(last - first) * stringGap + 18, height: 13)
+                                .position(
+                                    x: (CGFloat(first + last) / 2) * stringGap,
+                                    y: (CGFloat(fret - baseFret) + 0.5) * fretGap
+                                )
+                                .allowsHitTesting(false)
+                        }
                     }
                 }
+                .padding(.horizontal, 10)
+                .padding(.top, 18)
+                .padding(.bottom, 4)
             }
-        }.padding(12).background(.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 12))
+            .frame(height: 142)
+            .padding(.horizontal, 12)
+            HStack(spacing: 12) {
+                Label("Открытая струна", systemImage: "circle").font(.caption2)
+                Label("Не играть", systemImage: "xmark").font(.caption2)
+            }
+            .foregroundStyle(.secondary)
+        }
+        .padding(12)
+        .background(.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 12))
     }
 }
 
@@ -1014,7 +1089,7 @@ final class ChordRecognitionEngine: ObservableObject {
 struct ToolsView: View {
     @AppStorage("ToneGlass.LastSelectedTool") private var selectedTool = ""
     private let tools = [
-        ("Академия","graduationcap.fill","Один мир · 10 уроков"),
+        ("Академия","graduationcap.fill","5 миров · 50 уроков"),
         ("Визуализатор грифа","guitars.fill","Ноты на всех 24 ладах"),
         ("Редактор табулатур","music.note.list","Создавай и сохраняй табы"),
         ("Каподастр","slider.horizontal.3","Транспонирование аккордов"),
@@ -1072,20 +1147,74 @@ struct ToolDetailView: View {
 
 struct IslandArtwork: View {
     let world: Int
-    private var accent: Color { [AppPalette.sage, AppPalette.ice, .orange, .purple, .pink][world % 5] }
-    private var symbol: String { worldSymbols[world] }
+    private var accent: Color { [AppPalette.sage, AppPalette.ice, .orange, .purple, .pink][max(0, min(4, world))] }
+    private var symbol: String { worldSymbols[max(0, min(worldSymbols.count - 1, world))] }
+
     var body: some View {
-        ZStack {
-            Ellipse().fill(accent.opacity(0.18)).frame(width: 154, height: 46).blur(radius: 12).offset(y: 25)
-            Ellipse().fill(LinearGradient(colors: [Color(red: 0.35, green: 0.56, blue: 0.43), Color(red: 0.12, green: 0.26, blue: 0.23)], startPoint: .top, endPoint: .bottom)).frame(width: 150, height: 50).offset(y: 19)
-            Path { path in
-                path.move(to: CGPoint(x: 24, y: 58)); path.addLine(to: CGPoint(x: 42, y: 34)); path.addLine(to: CGPoint(x: 55, y: 50)); path.addLine(to: CGPoint(x: 76, y: 20)); path.addLine(to: CGPoint(x: 102, y: 55)); path.addLine(to: CGPoint(x: 140, y: 58)); path.closeSubpath()
-            }.fill(LinearGradient(colors: [accent.opacity(0.95), accent.opacity(0.35)], startPoint: .top, endPoint: .bottom)).frame(width: 160, height: 76).offset(y: -2)
-            Image(systemName: symbol).font(.system(size: 35, weight: .light)).foregroundStyle(Color.primary).shadow(color: accent.opacity(0.65), radius: 9).offset(y: -9)
-            ForEach(0..<4, id: \.self) { i in
-                Circle().fill(.white.opacity(0.8)).frame(width: i % 2 == 0 ? 3 : 2, height: i % 2 == 0 ? 3 : 2).offset(x: CGFloat([-66, 62, -42, 48][i]), y: CGFloat([-26, -34, 3, 10][i]))
+        GeometryReader { proxy in
+            let width = proxy.size.width
+            let height = proxy.size.height
+            ZStack {
+                Circle()
+                    .fill(accent.opacity(0.16))
+                    .frame(width: width * 0.86, height: width * 0.86)
+                    .blur(radius: 24)
+                    .offset(y: height * 0.08)
+
+                Ellipse()
+                    .fill(Color.black.opacity(0.22))
+                    .frame(width: width * 0.78, height: height * 0.18)
+                    .blur(radius: 10)
+                    .offset(y: height * 0.34)
+
+                Ellipse()
+                    .fill(LinearGradient(colors: [
+                        Color(red: 0.49, green: 0.37, blue: 0.25),
+                        Color(red: 0.20, green: 0.16, blue: 0.13)
+                    ], startPoint: .top, endPoint: .bottom))
+                    .frame(width: width * 0.82, height: height * 0.25)
+                    .offset(y: height * 0.27)
+
+                Ellipse()
+                    .fill(LinearGradient(colors: [
+                        Color(red: 0.38, green: 0.72, blue: 0.48),
+                        Color(red: 0.12, green: 0.37, blue: 0.27)
+                    ], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .frame(width: width * 0.88, height: height * 0.34)
+                    .offset(y: height * 0.10)
+
+                Path { path in
+                    path.move(to: CGPoint(x: width * 0.12, y: height * 0.55))
+                    path.addCurve(to: CGPoint(x: width * 0.88, y: height * 0.55),
+                                  control1: CGPoint(x: width * 0.30, y: height * 0.10),
+                                  control2: CGPoint(x: width * 0.68, y: height * 0.08))
+                    path.addLine(to: CGPoint(x: width * 0.82, y: height * 0.68))
+                    path.addCurve(to: CGPoint(x: width * 0.18, y: height * 0.68),
+                                  control1: CGPoint(x: width * 0.62, y: height * 0.78),
+                                  control2: CGPoint(x: width * 0.35, y: height * 0.78))
+                    path.closeSubpath()
+                }
+                .fill(LinearGradient(colors: [accent.opacity(0.95), accent.opacity(0.42)],
+                                     startPoint: .top, endPoint: .bottom))
+
+                ForEach(0..<5, id: \.self) { index in
+                    Circle()
+                        .fill(index.isMultiple(of: 2) ? Color.white.opacity(0.85) : accent.opacity(0.9))
+                        .frame(width: index.isMultiple(of: 2) ? 4 : 3,
+                               height: index.isMultiple(of: 2) ? 4 : 3)
+                        .offset(x: CGFloat([-0.34, 0.31, -0.20, 0.22, 0.02][index]) * width,
+                                y: CGFloat([-0.30, -0.25, 0.00, 0.08, -0.42][index]) * height)
+                }
+
+                Image(systemName: symbol)
+                    .font(.system(size: min(width, height) * 0.30, weight: .light))
+                    .foregroundStyle(Color.white)
+                    .shadow(color: accent.opacity(0.85), radius: 12)
+                    .offset(y: -height * 0.12)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .accessibilityLabel("Остров мира \(world + 1)")
     }
 }
 
@@ -1248,8 +1377,91 @@ private enum AcademyContent {
         ], isBoss: true)
     ]
 
+    private static func generatedWorld(_ world: Int) -> [AcademyLesson] {
+        let topics: [(String, String, [String], [Int], [Int])] = {
+            switch world {
+            case 2:
+                return [
+                    ("Em, Am и E", "Собери знакомые аккорды и услышь разницу между минорным и мажорным звучанием.", ["E2", "G2", "B2"], [4, 7, 11], [40, 47, 52]),
+                    ("Аккорд A", "Разбери ноты A, C# и E и потренируй чистое звучание.", ["A2", "C#3", "E3"], [9, 1, 4], [45, 49, 52]),
+                    ("Аккорд D", "Научись брать D и контролировать, какие струны звучат.", ["D3", "F#3", "A3"], [2, 6, 9], [50, 54, 57]),
+                    ("Аккорд C", "Познакомься с C major и его тремя нотами.", ["C3", "E3", "G3"], [0, 4, 7], [48, 52, 55]),
+                    ("Аккорд G", "Собери G major и проверь каждую звучащую струну.", ["G2", "B2", "D3"], [7, 11, 2], [43, 47, 50])
+                ]
+            case 3:
+                return [
+                    ("Ноты шестой струны", "Найди E, F, F#, G и A на шестой струне.", ["E2", "F2", "G2"], [4, 5, 7], [40, 41, 43]),
+                    ("Ноты пятой струны", "Изучи открытые и прижатые ноты пятой струны.", ["A2", "B2", "C3"], [9, 11, 0], [45, 47, 48]),
+                    ("Ноты четвёртой струны", "Повтори ноты D, E и F на четвёртой струне.", ["D3", "E3", "F3"], [2, 4, 5], [50, 52, 53]),
+                    ("Ноты третьей струны", "Найди G, A и B на третьей струне.", ["G3", "A3", "B3"], [7, 9, 11], [55, 57, 59]),
+                    ("Ноты тонких струн", "Сравни ноты второй и первой струн.", ["B3", "D4", "E4"], [11, 2, 4], [59, 62, 64])
+                ]
+            case 4:
+                return [
+                    ("Ровный пульс", "Сохраняй одинаковые промежутки между ударами.", ["E2"], [4], [40]),
+                    ("Размер 4/4", "Считай четыре доли в каждом такте.", ["A2"], [9], [45]),
+                    ("Удары вниз", "Играй ровные удары вниз под метроном.", ["E2", "E2"], [4], [40, 40]),
+                    ("Вниз и вверх", "Чередуй движения вниз и вверх, не ускоряясь.", ["A2", "A2"], [9], [45, 45]),
+                    ("Акценты", "Выделяй первую долю такта и сохраняй остальные ровными.", ["D3"], [2], [50])
+                ]
+            default:
+                return [
+                    ("Аккордовая последовательность", "Соедини знакомые аккорды в короткую музыкальную фразу.", ["A2", "E3", "A3"], [9, 4, 9], [45, 52, 57]),
+                    ("Переходы без пауз", "Подготовь следующий аккорд заранее, чтобы музыка не останавливалась.", ["E2", "G2", "B2"], [4, 7, 11], [40, 47, 52]),
+                    ("Куплет", "Собери повторяющуюся последовательность и держи ровный темп.", ["A2", "E3"], [9, 4], [45, 52]),
+                    ("Припев", "Сделай звучание увереннее, сохраняя ритм.", ["G2", "D3"], [7, 2], [43, 50]),
+                    ("Полная форма", "Соедини вступление, куплет и припев в одну композицию.", ["E2", "A2", "D3"], [4, 9, 2], [40, 45, 50])
+                ]
+            }
+        }()
+
+        let lessonTitles: [String] = {
+            switch world {
+            case 2: return ["Em и Am", "Мажор и минор", "Аккорд A", "Аккорд D", "Аккорды C и G", "Чистая постановка", "Смена аккордов", "Первые цепочки", "Аккордовый разбор"]
+            case 3: return ["Открытые струны", "Шестая струна", "Пятая струна", "Четвёртая струна", "Третья струна", "Тонкие струны", "Диезы и бемоли", "Октавы", "Найди ноту"]
+            case 4: return ["Пульс и счёт", "Размер 4/4", "Удары вниз", "Вниз и вверх", "Акценты", "Бой на Em", "Бой на Am", "Смена под метроном", "Собственный ритм"]
+            default: return ["Последовательности", "Плавные переходы", "Вступление", "Куплет", "Припев", "Динамика", "Соединяем части", "Репетиция", "Подготовка к выступлению"]
+            }
+        }()
+
+        var result: [AcademyLesson] = []
+        for index in 0..<9 {
+            let topic = topics[index % topics.count]
+            let lessonNumber = index + 1
+            let intro = info("\(world)-\(lessonNumber)-1", topic.0, topic.1)
+            let listening = listen("\(world)-\(lessonNumber)-2", "Послушай пример", "Прослушай ноты и запомни их звучание.", midi: topic.4)
+            let practice: AcademyTask
+            if world == 2 {
+                practice = chord("\(world)-\(lessonNumber)-3", "Проверь аккорд", "Сыграй аккорд и проверь, слышны ли его основные ноты.", pitches: topic.3, hint: "Сыграй струны вместе, не приглушая соседние.")
+            } else {
+                practice = play("\(world)-\(lessonNumber)-3", "Сыграй ноты", "Сыграй ноты по очереди и дождись, пока микрофон их распознает.", notes: topic.2, hint: "Играй по одной ноте и дай каждой прозвучать.")
+            }
+            let rhythm = beat("\(world)-\(lessonNumber)-4", "Практика под метроном", "Сохраняй ровный пульс до конца упражнения.", count: 8, bpm: 60 + (index % 3) * 5, hint: "Считай вслух и не ускоряйся.")
+            let quiz = question("\(world)-\(lessonNumber)-5", "Проверь себя", topic.1,
+                                choices: [topic.0, "Случайный звук", "Пауза"], correct: 0)
+            result.append(AcademyLesson(id: lessonNumber, title: lessonTitles[index],
+                                        tasks: [intro, listening, practice, rhythm, quiz]))
+        }
+
+        let finalTopic = topics[0]
+        let bossTasks: [AcademyTask] = [
+            info("\(world)-10-1", "Финальное испытание", "Пройди задания мира и покажи, что освоил основные навыки.", icon: "crown.fill"),
+            listen("\(world)-10-2", "Узнай звучание", "Прослушай пример перед исполнением.", midi: finalTopic.4),
+            play("\(world)-10-3", "Сыграй контрольные ноты", "Сыграй ноты из этого мира по очереди.", notes: finalTopic.2, hint: "Не торопись: дождись распознавания каждой ноты."),
+            chord("\(world)-10-4", "Проверь гармонию", "Сыграй аккорд и проверь основные ноты.", pitches: finalTopic.3, hint: "Проверь, что струны не заглушают друг друга."),
+            beat("\(world)-10-5", "Исполни под метроном", "Сохраняй темп на протяжении упражнения.", count: 16, bpm: 70),
+            selfCheck("\(world)-10-6", "Заверши выступление", "Повтори главное упражнение мира и нажми «Готово».")
+        ]
+        result.append(AcademyLesson(id: 10, title: "Босс: итоговое испытание", tasks: bossTasks, isBoss: true))
+        return result
+    }
+
     static func lessons(for world: Int) -> [AcademyLesson] {
-        world == 1 ? worldOne : worldOne
+        switch world {
+        case 1: return worldOne
+        case 2, 3, 4, 5: return generatedWorld(world)
+        default: return worldOne
+        }
     }
 }
 
@@ -1297,7 +1509,7 @@ struct AcademyView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("TONE GLASS ACADEMY").font(.caption2.bold()).tracking(2).foregroundStyle(AppPalette.ice)
                         Text("Академия").font(.largeTitle.bold())
-                        Text("Один мир · 10 уроков").font(.caption).foregroundStyle(Color.primary.opacity(0.58))
+                        Text("5 миров · 50 уроков").font(.caption).foregroundStyle(Color.primary.opacity(0.58))
                     }
                     Spacer()
                     VStack(spacing: 4) {
@@ -1305,7 +1517,7 @@ struct AcademyView: View {
                         Label("\(game.streakDays) дн.", systemImage: "flame.fill").font(.caption2).foregroundStyle(.orange)
                     }
                 }
-                ForEach(1...1, id: \.self) { world in
+                ForEach(1...5, id: \.self) { world in
                     let done = completed(world)
                     let open = unlocked(world)
                     Button {
@@ -1345,7 +1557,7 @@ struct AcademyView: View {
                 HStack {
                     Button { selectedWorld = nil } label: { Label("Академия", systemImage: "chevron.left") }
                     Spacer()
-                    Text("Мир \(world) из 1").font(.caption).foregroundStyle(.secondary)
+                    Text("Мир \(world) из 5").font(.caption).foregroundStyle(.secondary)
                 }
                 HStack {
                     VStack(alignment: .leading, spacing: 4) {
@@ -1358,39 +1570,76 @@ struct AcademyView: View {
                 ProgressView(value: Double(count), total: 10).tint(worldColor(world))
                 ScrollViewReader { proxy in
                     ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(alignment: .center, spacing: 10) {
+                        HStack(alignment: .center, spacing: 0) {
                             ForEach(1...10, id: \.self) { level in
                                 let done = game.completedLevels.contains("\(world)-\(level)")
                                 let partial = game.partialLevels.contains("\(world)-\(level)")
                                 let open = level <= current || done
-                                VStack(spacing: 7) {
+                                VStack(spacing: 9) {
                                     Button {
                                         guard open else { return }
                                         selectedLevel = level
                                     } label: {
                                         ZStack {
-                                            Circle().fill(done ? worldColor(world).opacity(0.28) : partial ? Color.orange.opacity(0.2) : open ? worldColor(world).opacity(0.15) : Color.gray.opacity(0.12))
-                                                .frame(width: level == 10 ? 78 : 66, height: level == 10 ? 78 : 66)
-                                            Circle().stroke(done ? worldColor(world) : partial ? .orange : open ? worldColor(world) : Color.gray.opacity(0.25), style: StrokeStyle(lineWidth: 2, dash: done ? [] : [4,3]))
-                                                .frame(width: level == 10 ? 78 : 66, height: level == 10 ? 78 : 66)
+                                            Circle()
+                                                .fill(done ? worldColor(world).opacity(0.30) : partial ? Color.orange.opacity(0.20) : open ? worldColor(world).opacity(0.16) : Color.gray.opacity(0.10))
+                                                .frame(width: level == 10 ? 94 : 86, height: level == 10 ? 94 : 86)
+                                            Circle()
+                                                .stroke(done ? worldColor(world) : partial ? .orange : open ? worldColor(world) : Color.gray.opacity(0.30),
+                                                        style: StrokeStyle(lineWidth: 2.5, dash: done ? [] : [5, 4]))
+                                                .frame(width: level == 10 ? 94 : 86, height: level == 10 ? 94 : 86)
+                                            if level == current && !done {
+                                                Circle().stroke(worldColor(world).opacity(0.35), lineWidth: 5)
+                                                    .frame(width: 104, height: 104)
+                                            }
                                             Image(systemName: level == 10 ? "crown.fill" : done ? "checkmark" : partial ? "arrow.clockwise" : open ? "play.fill" : "lock.fill")
-                                                .font(.title3.bold()).foregroundStyle(done ? worldColor(world) : open ? worldColor(world) : .secondary)
+                                                .font(.system(size: 27, weight: .bold))
+                                                .foregroundStyle(done ? worldColor(world) : open ? worldColor(world) : .secondary)
                                         }
-                                    }.buttonStyle(.plain).disabled(!open)
-                                    Text(level == 10 ? "БОСС" : "Урок \(level)").font(.caption2.bold()).foregroundStyle(open ? Color.primary : .secondary)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .disabled(!open)
+                                    Text(level == 10 ? "БОСС" : "Урок \(level)")
+                                        .font(.caption.bold())
+                                        .foregroundStyle(open ? Color.primary : .secondary)
                                     if done {
-                                        HStack(spacing: 1) { ForEach(0..<(game.academyLessonStars["\(world)-\(level)"] ?? 3), id: \.self) { _ in Image(systemName: "star.fill").font(.system(size: 8)).foregroundStyle(.yellow) } }
-                                    } else if level == current { Text("Начать").font(.caption2.bold()).foregroundStyle(worldColor(world)) }
-                                }.id(level).frame(width: 80).offset(y: level.isMultiple(of: 2) ? 10 : -6)
+                                        HStack(spacing: 2) {
+                                            ForEach(0..<(game.academyLessonStars["\(world)-\(level)"] ?? 3), id: \.self) { _ in
+                                                Image(systemName: "star.fill").font(.system(size: 10)).foregroundStyle(.yellow)
+                                            }
+                                        }
+                                    } else if level == current {
+                                        Text("НАЧАТЬ").font(.caption2.bold()).foregroundStyle(worldColor(world))
+                                    }
+                                }
+                                .id(level)
+                                .frame(width: 112, height: 178)
+                                .offset(y: level.isMultiple(of: 2) ? 24 : -10)
+
                                 if level < 10 {
-                                    HStack(spacing: 3) { ForEach(0..<4, id: \.self) { _ in Circle().fill(level < current ? worldColor(world) : Color.gray.opacity(0.3)).frame(width: 3, height: 3) } }
+                                    HStack(spacing: 4) {
+                                        ForEach(0..<7, id: \.self) { _ in
+                                            Circle()
+                                                .fill(level < current ? worldColor(world).opacity(0.85) : Color.gray.opacity(0.35))
+                                                .frame(width: 4, height: 4)
+                                        }
+                                    }
+                                    .frame(width: 42)
+                                    .offset(y: level.isMultiple(of: 2) ? 24 : -10)
                                 }
                             }
-                        }.padding(.vertical, 12).padding(.horizontal, 4)
+                        }
+                        .frame(minHeight: 205)
+                        .padding(.horizontal, 14)
                     }
-                    .onAppear { DispatchQueue.main.asyncAfter(deadline: .now()+0.15) { proxy.scrollTo(current, anchor: .center) } }
-                    .onChange(of: current) { value in withAnimation(.easeInOut(duration: 0.35)) { proxy.scrollTo(value, anchor: .center) } }
-                }.padding(12).glassCard()
+                    .onAppear { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { proxy.scrollTo(current, anchor: .center) } }
+                    .onChange(of: current) { value in
+                        withAnimation(.easeInOut(duration: 0.35)) { proxy.scrollTo(value, anchor: .center) }
+                    }
+                }
+                .frame(height: 230)
+                .padding(10)
+                .glassCard()
                 if count == 10 {
                     Button { showSecret = true } label: {
                         Label("Секретное испытание", systemImage: "door.left.hand.open").frame(maxWidth: .infinity).padding(14)
