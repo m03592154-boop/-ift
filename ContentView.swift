@@ -2423,7 +2423,9 @@ struct ScalesView: View {
 
 struct ProgressionView: View {
     @StateObject private var game = GameStore.shared
-    @State private var key = "C"
+    @State private var key = "C major"
+    @State private var pendingKey = "C major"
+    @State private var showKeyPicker = false
     @State private var mode = 0
     @State private var selectedRoot = "C"
     @State private var selectedType = ""
@@ -2432,10 +2434,25 @@ struct ProgressionView: View {
     @State private var generated = "C · Am · F · G"
     private let roots = pitchNames
     private let types = ["", "m", "7", "maj7", "m7", "m7♭5", "dim", "aug", "sus2", "sus4", "6", "9"]
-    private let keys = ["C", "G", "D", "A", "E", "F", "A♯"]
-    private let degrees: [String:[String]] = ["C":["C","Dm","Em","F","G","Am","Bdim"],"G":["G","Am","Bm","C","D","Em","F♯dim"],"D":["D","Em","F♯m","G","A","Bm","C♯dim"],"A":["A","Bm","C♯m","D","E","F♯m","G♯dim"],"E":["E","F♯m","G♯m","A","B","C♯m","D♯dim"],"F":["F","Gm","Am","A♯","C","Dm","Edim"],"A♯":["A♯","Cm","Dm","D♯","F","Gm","Adim"]]
     private var chosenChord: String { selectedRoot + selectedType }
     private var slotsFull: [String] { sequence.filter { !$0.isEmpty } }
+    private var keyParts: (root: String, minor: Bool) {
+        let parts = key.split(separator: " ", omittingEmptySubsequences: true)
+        return (parts.first.map(String.init) ?? "C", parts.dropFirst().first == "minor")
+    }
+    private var keyTitle: String { key.replacingOccurrences(of: " major", with: " мажор").replacingOccurrences(of: " minor", with: " минор") }
+
+    private func chordsForKey(_ selectedKey: String) -> [String] {
+        let parts = selectedKey.split(separator: " ", omittingEmptySubsequences: true)
+        let root = parts.first.map(String.init) ?? "C"
+        let isMinor = parts.dropFirst().first == "minor"
+        let rootIndex = pitchNames.firstIndex(of: root) ?? 0
+        let intervals = isMinor ? [0, 2, 3, 5, 7, 8, 10] : [0, 2, 4, 5, 7, 9, 11]
+        let qualities = isMinor ? ["m", "dim", "", "m", "m", "", ""] : ["", "m", "m", "", "", "m", "dim"]
+        return intervals.indices.map { index in
+            pitchNames[(rootIndex + intervals[index]) % 12] + qualities[index]
+        }
+    }
 
     var body: some View {
         ScrollView {
@@ -2444,16 +2461,20 @@ struct ProgressionView: View {
                 Picker("Режим", selection: $mode) { Text("Создать").tag(0); Text("Продолжить мою").tag(1) }.pickerStyle(.segmented)
                 if mode == 0 {
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("Тональность").font(.headline)
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 58))], spacing: 8) {
-                            ForEach(keys, id: \.self) { item in
-                                Button(item) { key = item }.font(.subheadline.bold()).frame(maxWidth: .infinity).padding(10).background(key == item ? AppPalette.ice : .white.opacity(0.07), in: RoundedRectangle(cornerRadius: 10)).foregroundStyle(key == item ? AppPalette.charcoal : Color.primary)
-                            }
+                        HStack(spacing: 10) {
+                            Button { pendingKey = key; showKeyPicker = true } label: {
+                                Label("Тональность", systemImage: "music.note")
+                                    .font(.subheadline.weight(.semibold))
+                                    .padding(.vertical, 11).padding(.horizontal, 13)
+                                    .background(AppPalette.ice.opacity(0.15), in: RoundedRectangle(cornerRadius: 11))
+                            }.buttonStyle(.plain)
+                            Spacer(minLength: 4)
+                            Text(keyTitle).font(.headline).foregroundStyle(AppPalette.ice).lineLimit(1)
                         }
                         Button("Сгенерировать последовательность") {
-                            let pool = degrees[key] ?? degrees["C"]!
+                            let pool = chordsForKey(key)
                             let patterns = [[0,4,5,3],[0,5,3,4],[5,3,0,4],[0,3,4,0],[1,4,0,5]]
-                            let pattern = patterns.randomElement()!
+                            let pattern = patterns.randomElement() ?? [0,4,5,3]
                             generated = pattern.map { pool[$0] }.joined(separator: " · ")
                             sequence = pattern.map { pool[$0] } + Array(repeating: "", count: 4)
                             selectedSlot = nil
@@ -2488,7 +2509,7 @@ struct ProgressionView: View {
                                 if let slot = selectedSlot { sequence[slot] = chosenChord }
                                 else if let empty = sequence.firstIndex(where: { $0.isEmpty }) { sequence[empty] = chosenChord }
                                 else { sequence.append(chosenChord) }
-                                generated = slotsFull.joined(separator: " · ")
+                                generated = sequence.filter { !$0.isEmpty }.joined(separator: " · ")
                                 selectedSlot = nil
                             }.buttonStyle(.borderedProminent).tint(AppPalette.sage)
                             Button("Очистить") { sequence = Array(repeating: "", count: max(4, sequence.count)); selectedSlot = nil }.buttonStyle(.bordered)
@@ -2510,6 +2531,50 @@ struct ProgressionView: View {
                 }.padding(15).glassCard()
             }.padding(.horizontal, 18).padding(.bottom, 22)
         }
+        .sheet(isPresented: $showKeyPicker) {
+            NavigationStack {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        Text("Мажорные тональности").font(.headline)
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
+                            ForEach(pitchNames, id: \.self) { root in
+                                keyChoice("\(root) major", title: "\(root) мажор")
+                            }
+                        }
+                        Text("Минорные тональности").font(.headline).padding(.top, 4)
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
+                            ForEach(pitchNames, id: \.self) { root in
+                                keyChoice("\(root) minor", title: "\(root) минор")
+                            }
+                        }
+                    }.padding(18)
+                }
+                .background(AppPalette.background.ignoresSafeArea())
+                .navigationTitle("Выбор тональности")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Отмена") { showKeyPicker = false }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Выбрать") { key = pendingKey; showKeyPicker = false }
+                            .disabled(!pitchNames.contains(String(pendingKey.split(separator: " ").first ?? "")))
+                    }
+                }
+            }
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+        }
+    }
+
+    private func keyChoice(_ value: String, title: String) -> some View {
+        Button { pendingKey = value } label: {
+            Text(title).font(.subheadline.weight(.semibold))
+                .frame(maxWidth: .infinity).padding(.vertical, 12)
+                .foregroundStyle(pendingKey == value ? AppPalette.charcoal : Color.primary)
+                .background(pendingKey == value ? AppPalette.ice : .white.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(pendingKey == value ? AppPalette.ice : .white.opacity(0.08), lineWidth: 1))
+        }.buttonStyle(.plain)
     }
 }
 
@@ -2555,7 +2620,7 @@ struct SettingsView: View {
                     .padding(16).glassCard()
                 }.padding(18)
             }
-            .background(Color.clear)
+            .background(AppPalette.background.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
             .alert("Сбросить настройки?", isPresented: $showReset) {
                 Button("Отмена", role: .cancel) { }
@@ -2600,29 +2665,57 @@ struct SoundMicSettingsView: View {
     @AppStorage("ToneGlass.InputSensitivity") private var inputSensitivity = 0.5
     @AppStorage("ToneGlass.NoiseReduction") private var noiseReduction = true
     var body: some View {
-        Form {
-            Section("Чувствительность") {
-                Toggle("Автоматическая чувствительность", isOn: $autoSensitivity)
-                    .onChange(of: autoSensitivity) { _, value in
-                        tuner.automaticSensitivity = value
-                        if value { tuner.inputSensitivity = 0.5 }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Чувствительность").font(.headline)
+                    Toggle("Автоматическая чувствительность", isOn: $autoSensitivity)
+                        .onChange(of: autoSensitivity) { _, value in
+                            tuner.automaticSensitivity = value
+                            if value { tuner.inputSensitivity = 0.5 }
+                        }
+                    if !autoSensitivity {
+                        Slider(value: $inputSensitivity, in: 0...1)
+                            .onChange(of: inputSensitivity) { _, value in tuner.inputSensitivity = value }
+                        Text("Чувствительность: \(Int(inputSensitivity * 100))%").font(.caption).foregroundStyle(.secondary)
                     }
-                if !autoSensitivity {
-                    Slider(value: $inputSensitivity, in: 0...1)
-                        .onChange(of: inputSensitivity) { _, value in tuner.inputSensitivity = value }
-                    Text("Чувствительность: \(Int(inputSensitivity * 100))%")
-                }
-                Toggle("Шумоподавление", isOn: $noiseReduction)
-                    .onChange(of: noiseReduction) { _, value in tuner.noiseReduction = value }
-            }
-            Section("Уровень микрофона") {
-                HStack { Text("Входной сигнал"); Spacer(); Text("\(Int(tuner.inputLevel * 100))%").monospacedDigit() }
-                ProgressView(value: tuner.inputLevel)
-            }
+                    Toggle("Шумоподавление", isOn: $noiseReduction)
+                        .onChange(of: noiseReduction) { _, value in tuner.noiseReduction = value }
+                }.padding(16).glassCard()
+
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Проверка микрофона").font(.headline)
+                    Text(tuner.isRunning ? "Микрофон включён. Сыграй или произнеси что-нибудь, чтобы проверить входной сигнал." : "Нажми кнопку, чтобы временно включить микрофон и проверить уровень сигнала.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    HStack {
+                        Text("Входной сигнал")
+                        Spacer()
+                        Text("\(Int(tuner.inputLevel * 100))%").monospacedDigit().foregroundStyle(AppPalette.ice)
+                    }
+                    ProgressView(value: tuner.inputLevel).tint(AppPalette.sage)
+                    Text(tuner.detectedNote.isEmpty ? "Нота пока не распознана" : "Распознана нота: \(tuner.detectedNote)")
+                        .font(.caption.bold()).foregroundStyle(tuner.detectedNote.isEmpty ? .secondary : AppPalette.sage)
+                    if let error = tuner.errorMessage {
+                        Text(error).font(.caption).foregroundStyle(.red)
+                    }
+                    Button {
+                        if tuner.isRunning { tuner.stop() }
+                        else { tuner.chromaticMode = true; tuner.start() }
+                    } label: {
+                        Label(tuner.isRunning ? "Остановить проверку" : "Включить микрофон", systemImage: tuner.isRunning ? "stop.fill" : "mic.fill")
+                            .frame(maxWidth: .infinity).padding(12)
+                    }.buttonStyle(.borderedProminent).tint(AppPalette.sage)
+                }.padding(16).glassCard()
+            }.padding(18)
         }
-        .scrollContentBackground(.hidden).background(Color.clear)
+        .background(AppPalette.background.ignoresSafeArea())
         .navigationTitle("Звук и микрофон").navigationBarTitleDisplayMode(.inline)
-        .onAppear { tuner.inputSensitivity = inputSensitivity; tuner.noiseReduction = noiseReduction; tuner.automaticSensitivity = autoSensitivity }
+        .onAppear {
+            tuner.inputSensitivity = inputSensitivity
+            tuner.noiseReduction = noiseReduction
+            tuner.automaticSensitivity = autoSensitivity
+        }
+        .onDisappear { tuner.stop() }
     }
 }
 
@@ -2658,7 +2751,7 @@ struct GuitarSettingsView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
-        .scrollContentBackground(.hidden).background(Color.clear)
+        .scrollContentBackground(.hidden).background(AppPalette.background.ignoresSafeArea())
         .navigationTitle("Настройка гитары").navigationBarTitleDisplayMode(.inline)
         .onAppear { if !allowedStrings.contains(stringCount) { stringCount = allowedStrings[0] }; applyTuning() }
     }
@@ -2677,7 +2770,7 @@ struct AudioOutputSettingsView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
-        .scrollContentBackground(.hidden).background(Color.clear)
+        .scrollContentBackground(.hidden).background(AppPalette.background.ignoresSafeArea())
         .navigationTitle("Вывод звука").navigationBarTitleDisplayMode(.inline)
     }
 }
