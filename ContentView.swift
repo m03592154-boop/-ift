@@ -1561,9 +1561,9 @@ struct AcademyView: View {
                 ScrollViewReader { proxy in
                     ScrollView(.vertical, showsIndicators: false) {
                         VStack(spacing: 0) {
-                            ForEach((1...10).reversed(), id: \\.self) { level in
-                                let done = game.completedLevels.contains("\\(world)-\\(level)")
-                                let partial = game.partialLevels.contains("\\(world)-\\(level)")
+                            ForEach((1...10).reversed(), id: \.self) { level in
+                                let done = game.completedLevels.contains("\(world)-\(level)")
+                                let partial = game.partialLevels.contains("\(world)-\(level)")
                                 let open = level <= current || done
                                 let isBoss = level == 10
                                 let nodeSize: CGFloat = isBoss ? 100 : 82
@@ -1616,12 +1616,12 @@ struct AcademyView: View {
                                             }
                                             .buttonStyle(.plain)
                                             .disabled(!open)
-                                            Text(isBoss ? "БОСС" : "Урок \\(level)")
+                                            Text(isBoss ? "БОСС" : "Урок \(level)")
                                                 .font(.caption.bold())
                                                 .foregroundStyle(open || isBoss ? Color.primary : .secondary)
                                             if done {
                                                 HStack(spacing: 2) {
-                                                    ForEach(0..<(game.academyLessonStars["\\(world)-\\(level)"] ?? 3), id: \\.self) { _ in
+                                                    ForEach(0..<(game.academyLessonStars["\(world)-\(level)"] ?? 3), id: \.self) { _ in
                                                         Image(systemName: "star.fill").font(.system(size: 10)).foregroundStyle(.yellow)
                                                     }
                                                 }
@@ -1637,7 +1637,7 @@ struct AcademyView: View {
 
                                     if level > 1 {
                                         VStack(spacing: 5) {
-                                            ForEach(0..<6, id: \\.self) { _ in
+                                            ForEach(0..<6, id: \.self) { _ in
                                                 Circle()
                                                     .fill(level - 1 < current ? worldColor(world).opacity(0.82) : Color.gray.opacity(0.34))
                                                     .frame(width: 4, height: 4)
