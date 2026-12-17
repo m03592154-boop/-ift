@@ -1559,75 +1559,112 @@ struct AcademyView: View {
                 }
                 ProgressView(value: Double(count), total: 10).tint(worldColor(world))
                 ScrollViewReader { proxy in
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(alignment: .center, spacing: 0) {
-                            ForEach(1...10, id: \.self) { level in
-                                let done = game.completedLevels.contains("\(world)-\(level)")
-                                let partial = game.partialLevels.contains("\(world)-\(level)")
+                    ScrollView(.vertical, showsIndicators: false) {
+                        VStack(spacing: 0) {
+                            ForEach((1...10).reversed(), id: \\.self) { level in
+                                let done = game.completedLevels.contains("\\(world)-\\(level)")
+                                let partial = game.partialLevels.contains("\\(world)-\\(level)")
                                 let open = level <= current || done
-                                VStack(spacing: 9) {
-                                    Button {
-                                        guard open else { return }
-                                        selectedLevel = level
-                                    } label: {
-                                        ZStack {
-                                            Circle()
-                                                .fill(done ? worldColor(world).opacity(0.30) : partial ? Color.orange.opacity(0.20) : open ? worldColor(world).opacity(0.16) : Color.gray.opacity(0.10))
-                                                .frame(width: level == 10 ? 94 : 86, height: level == 10 ? 94 : 86)
-                                            Circle()
-                                                .stroke(done ? worldColor(world) : partial ? .orange : open ? worldColor(world) : Color.gray.opacity(0.30),
-                                                        style: StrokeStyle(lineWidth: 2.5, dash: done ? [] : [5, 4]))
-                                                .frame(width: level == 10 ? 94 : 86, height: level == 10 ? 94 : 86)
-                                            if level == current && !done {
-                                                Circle().stroke(worldColor(world).opacity(0.35), lineWidth: 5)
-                                                    .frame(width: 104, height: 104)
+                                let isBoss = level == 10
+                                let nodeSize: CGFloat = isBoss ? 100 : 82
+
+                                VStack(spacing: 0) {
+                                    HStack {
+                                        if level.isMultiple(of: 2) { Spacer(minLength: 0) }
+                                        VStack(spacing: 8) {
+                                            Button {
+                                                guard open else { return }
+                                                selectedLevel = level
+                                            } label: {
+                                                ZStack {
+                                                    if isBoss {
+                                                        Circle()
+                                                            .fill(worldColor(world).opacity(0.24))
+                                                            .frame(width: 132, height: 132)
+                                                            .blur(radius: 22)
+                                                        Circle()
+                                                            .stroke(worldColor(world).opacity(0.48), lineWidth: 3)
+                                                            .frame(width: 116, height: 116)
+                                                            .blur(radius: 8)
+                                                    }
+                                                    Circle()
+                                                        .fill(
+                                                            isBoss
+                                                            ? LinearGradient(colors: [worldColor(world).opacity(0.48), worldColor(world).opacity(0.16)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                                                            : LinearGradient(colors: [done ? worldColor(world).opacity(0.34) : partial ? Color.orange.opacity(0.22) : open ? worldColor(world).opacity(0.18) : Color.gray.opacity(0.10), done ? worldColor(world).opacity(0.18) : Color.clear], startPoint: .topLeading, endPoint: .bottomTrailing)
+                                                        )
+                                                        .frame(width: nodeSize, height: nodeSize)
+                                                    Circle()
+                                                        .stroke(
+                                                            isBoss ? worldColor(world) : done ? worldColor(world) : partial ? .orange : open ? worldColor(world) : Color.gray.opacity(0.30),
+                                                            style: StrokeStyle(lineWidth: isBoss ? 3.5 : 2.5, dash: done || isBoss ? [] : [5, 4])
+                                                        )
+                                                        .frame(width: nodeSize, height: nodeSize)
+                                                    if isBoss {
+                                                        Image(systemName: "crown.fill")
+                                                            .font(.system(size: 32, weight: .bold))
+                                                            .foregroundStyle(worldColor(world))
+                                                            .shadow(color: worldColor(world).opacity(0.75), radius: 10)
+                                                    } else {
+                                                        Image(systemName: done ? "checkmark" : partial ? "arrow.clockwise" : open ? "play.fill" : "lock.fill")
+                                                            .font(.system(size: 25, weight: .bold))
+                                                            .foregroundStyle(done || open ? worldColor(world) : .secondary)
+                                                    }
+                                                }
+                                                .frame(width: isBoss ? 140 : 112, height: isBoss ? 140 : 112)
+                                                .contentShape(Rectangle())
                                             }
-                                            Image(systemName: level == 10 ? "crown.fill" : done ? "checkmark" : partial ? "arrow.clockwise" : open ? "play.fill" : "lock.fill")
-                                                .font(.system(size: 27, weight: .bold))
-                                                .foregroundStyle(done ? worldColor(world) : open ? worldColor(world) : .secondary)
+                                            .buttonStyle(.plain)
+                                            .disabled(!open)
+                                            Text(isBoss ? "БОСС" : "Урок \\(level)")
+                                                .font(.caption.bold())
+                                                .foregroundStyle(open || isBoss ? Color.primary : .secondary)
+                                            if done {
+                                                HStack(spacing: 2) {
+                                                    ForEach(0..<(game.academyLessonStars["\\(world)-\\(level)"] ?? 3), id: \\.self) { _ in
+                                                        Image(systemName: "star.fill").font(.system(size: 10)).foregroundStyle(.yellow)
+                                                    }
+                                                }
+                                            } else if level == current {
+                                                Text("НАЧАТЬ").font(.caption2.bold()).foregroundStyle(worldColor(world))
+                                            }
                                         }
+                                        .frame(width: 170)
+                                        .offset(x: level.isMultiple(of: 2) ? -24 : 24)
+                                        if !level.isMultiple(of: 2) { Spacer(minLength: 0) }
                                     }
-                                    .buttonStyle(.plain)
-                                    .disabled(!open)
-                                    Text(level == 10 ? "БОСС" : "Урок \(level)")
-                                        .font(.caption.bold())
-                                        .foregroundStyle(open ? Color.primary : .secondary)
-                                    if done {
-                                        HStack(spacing: 2) {
-                                            ForEach(0..<(game.academyLessonStars["\(world)-\(level)"] ?? 3), id: \.self) { _ in
-                                                Image(systemName: "star.fill").font(.system(size: 10)).foregroundStyle(.yellow)
+                                    .frame(height: isBoss ? 164 : 136)
+
+                                    if level > 1 {
+                                        VStack(spacing: 5) {
+                                            ForEach(0..<6, id: \\.self) { _ in
+                                                Circle()
+                                                    .fill(level - 1 < current ? worldColor(world).opacity(0.82) : Color.gray.opacity(0.34))
+                                                    .frame(width: 4, height: 4)
                                             }
                                         }
-                                    } else if level == current {
-                                        Text("НАЧАТЬ").font(.caption2.bold()).foregroundStyle(worldColor(world))
+                                        .frame(height: 34)
                                     }
                                 }
                                 .id(level)
-                                .frame(width: 112, height: 178)
-                                .offset(y: level.isMultiple(of: 2) ? 24 : -10)
-
-                                if level < 10 {
-                                    HStack(spacing: 4) {
-                                        ForEach(0..<7, id: \.self) { _ in
-                                            Circle()
-                                                .fill(level < current ? worldColor(world).opacity(0.85) : Color.gray.opacity(0.35))
-                                                .frame(width: 4, height: 4)
-                                        }
-                                    }
-                                    .frame(width: 42)
-                                    .offset(y: level.isMultiple(of: 2) ? 24 : -10)
-                                }
                             }
                         }
-                        .frame(minHeight: 205)
-                        .padding(.horizontal, 14)
+                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, 22)
+                        .padding(.vertical, 12)
                     }
-                    .onAppear { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { proxy.scrollTo(current, anchor: .center) } }
+                    .onAppear {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+                            proxy.scrollTo(current, anchor: .bottom)
+                        }
+                    }
                     .onChange(of: current) { value in
-                        withAnimation(.easeInOut(duration: 0.35)) { proxy.scrollTo(value, anchor: .center) }
+                        withAnimation(.easeInOut(duration: 0.3)) {
+                            proxy.scrollTo(value, anchor: .bottom)
+                        }
                     }
                 }
-                .frame(height: 230)
+                .frame(height: 510)
                 .padding(10)
                 .glassCard()
                 if count == 10 {
