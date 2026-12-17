@@ -1644,14 +1644,14 @@ struct AcademyView: View {
                                     .frame(height: isBoss ? 164 : 136)
 
                                     if level > 1 {
-                                        VStack(spacing: 5) {
-                                            ForEach(0..<6, id: \.self) { _ in
-                                                Circle()
-                                                    .fill(level - 1 < current ? worldColor(world).opacity(0.82) : Color.gray.opacity(0.34))
-                                                    .frame(width: 4, height: 4)
-                                            }
-                                        }
-                                        .frame(height: 34)
+                                        Capsule()
+                                            .stroke(
+                                                level - 1 < current ? worldColor(world).opacity(0.82) : Color.gray.opacity(0.38),
+                                                style: StrokeStyle(lineWidth: 3, lineCap: .round, dash: [2, 7])
+                                            )
+                                            .frame(width: 94, height: 3)
+                                            .rotationEffect(.degrees(level.isMultiple(of: 2) ? -34 : 34))
+                                            .frame(height: 34)
                                     }
                                 }
                                 .id(level)
@@ -1673,8 +1673,6 @@ struct AcademyView: View {
                     }
                 }
                 .frame(height: 510)
-                .padding(10)
-                .glassCard()
                 if count == 10 {
                     Button { showSecret = true } label: {
                         Label("Секретное испытание", systemImage: "door.left.hand.open").frame(maxWidth: .infinity).padding(14)
