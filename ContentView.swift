@@ -223,6 +223,8 @@ struct ContentView: View {
     @StateObject private var tuner = TunerEngine()
     @StateObject private var game = GameStore.shared
     @AppStorage("ToneGlass.LastSelectedTab") private var selectedTab = 0
+    @State private var tabInsertionEdge: Edge = .trailing
+    @State private var tabRemovalEdge: Edge = .leading
 
     var body: some View {
         NavigationStack {
@@ -246,11 +248,19 @@ struct ContentView: View {
                     default: SettingsView(tuner:tuner)
                     }
                 }
+                .id(selectedTab)
+                .transition(.asymmetric(
+                    insertion: .move(edge: tabInsertionEdge).combined(with: .opacity),
+                    removal: .move(edge: tabRemovalEdge).combined(with: .opacity)
+                ))
                 .frame(maxWidth:.infinity,maxHeight:.infinity)
                 MainTabBar(selectedTab:$selectedTab)
             }
         }
-        .onChange(of: selectedTab) { _, _ in
+        .onChange(of: selectedTab) { oldTab, newTab in
+            // Направление движения зависит от положения новой вкладки в панели.
+            tabInsertionEdge = newTab > oldTab ? .trailing : .leading
+            tabRemovalEdge = newTab > oldTab ? .leading : .trailing
             // Любой переход между основными вкладками завершает активное прослушивание.
             tuner.stop()
         }
