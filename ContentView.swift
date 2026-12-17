@@ -954,14 +954,6 @@ struct ChordDiagram: View {
     }
     private var positiveFrets: [Int] { displayFrets.filter { $0 > 0 } }
     private var baseFret: Int { max(1, positiveFrets.min() ?? 1) }
-    private var fingerNumbers: [Int: Int] {
-        let values = Array(Set(positiveFrets)).sorted()
-        return Dictionary(uniqueKeysWithValues: values.enumerated().map { ($0.element, $0.offset + 1) })
-    }
-    private var barreFrets: [Int] {
-        let groups = Dictionary(grouping: displayFrets.indices.filter { displayFrets[$0] > 0 }, by: { displayFrets[$0] })
-        return groups.compactMap { fret, indices in indices.count >= 2 ? fret : nil }.sorted()
-    }
 
     var body: some View {
         VStack(spacing: 8) {
@@ -969,77 +961,64 @@ struct ChordDiagram: View {
             if baseFret > 1 {
                 Text("Позиция от \(baseFret)-го лада").font(.caption2).foregroundStyle(AppPalette.ice)
             }
+
             GeometryReader { proxy in
                 let width = proxy.size.width
-                let height = proxy.size.height
+                let boardTop: CGFloat = 20
+                let boardHeight: CGFloat = 160
+                let fretGap = boardHeight / 5
                 let stringGap = width / CGFloat(max(1, displayFrets.count - 1))
-                let fretGap = height / 5
-                ZStack {
-                    RoundedRectangle(cornerRadius: 8)
+
+                ZStack(alignment: .topLeading) {
+                    RoundedRectangle(cornerRadius: 7)
                         .fill(Color(red: 0.20, green: 0.12, blue: 0.08))
-                    ForEach(0..<displayFrets.count, id: \.self) { stringIndex in
+                        .frame(width: width, height: boardHeight)
+                        .position(x: width / 2, y: boardTop + boardHeight / 2)
+
+                    ForEach(displayFrets.indices, id: \.self) { stringIndex in
                         Path { path in
                             let x = CGFloat(stringIndex) * stringGap
-                            path.move(to: CGPoint(x: x, y: 0))
-                            path.addLine(to: CGPoint(x: x, y: height))
+                            path.move(to: CGPoint(x: x, y: boardTop))
+                            path.addLine(to: CGPoint(x: x, y: boardTop + boardHeight))
                         }
-                        .stroke(Color(red: 0.78, green: 0.68, blue: 0.52).opacity(0.85),
-                                lineWidth: stringIndex == 0 || stringIndex == displayFrets.count - 1 ? 2.2 : 1.2)
+                        .stroke(Color(red: 0.78, green: 0.68, blue: 0.52).opacity(0.9),
+                                lineWidth: stringIndex == 0 || stringIndex == displayFrets.count - 1 ? 2 : 1)
                     }
+
                     ForEach(0...5, id: \.self) { fretLine in
                         Path { path in
-                            let y = CGFloat(fretLine) * fretGap
+                            let y = boardTop + CGFloat(fretLine) * fretGap
                             path.move(to: CGPoint(x: 0, y: y))
                             path.addLine(to: CGPoint(x: width, y: y))
                         }
-                        .stroke(.white.opacity(fretLine == 0 && baseFret == 1 ? 0.95 : 0.38),
-                                lineWidth: fretLine == 0 && baseFret == 1 ? 4 : 1.2)
+                        .stroke(.white.opacity(fretLine == 0 && baseFret == 1 ? 0.95 : 0.42),
+                                lineWidth: fretLine == 0 && baseFret == 1 ? 3 : 1)
                     }
+
                     ForEach(displayFrets.indices, id: \.self) { stringIndex in
                         let fret = displayFrets[stringIndex]
+                        let x = CGFloat(stringIndex) * stringGap
                         if fret == 0 || fret == -1 {
                             Text(fret == 0 ? "○" : "×")
                                 .font(.system(size: 15, weight: .medium))
-                                .foregroundStyle(.white.opacity(0.85))
-                                .position(x: CGFloat(stringIndex) * stringGap, y: -12)
+                                .foregroundStyle(.white.opacity(0.9))
+                                .position(x: x, y: 9)
                         } else {
                             let row = fret - baseFret
                             if row >= 0 && row < 5 {
                                 Circle()
                                     .fill(AppPalette.ice)
                                     .frame(width: 19, height: 19)
-                                    .overlay(
-                                        Text("\(fingerNumbers[fret] ?? 1)")
-                                            .font(.system(size: 9, weight: .bold))
-                                            .foregroundStyle(AppPalette.charcoal)
-                                    )
-                                    .position(
-                                        x: CGFloat(stringIndex) * stringGap,
-                                        y: (CGFloat(row) + 0.5) * fretGap
-                                    )
+                                    .overlay(Circle().stroke(.white.opacity(0.75), lineWidth: 0.8))
+                                    .position(x: x, y: boardTop + (CGFloat(row) + 0.5) * fretGap)
                             }
                         }
                     }
-                    ForEach(barreFrets, id: \.self) { fret in
-                        let indices = displayFrets.indices.filter { displayFrets[$0] == fret }
-                        if let first = indices.first, let last = indices.last, last > first {
-                            Capsule()
-                                .fill(AppPalette.ice.opacity(0.95))
-                                .frame(width: CGFloat(last - first) * stringGap + 18, height: 13)
-                                .position(
-                                    x: (CGFloat(first + last) / 2) * stringGap,
-                                    y: (CGFloat(fret - baseFret) + 0.5) * fretGap
-                                )
-                                .allowsHitTesting(false)
-                        }
-                    }
                 }
-                .padding(.horizontal, 10)
-                .padding(.top, 18)
-                .padding(.bottom, 4)
             }
-            .frame(width: 190, height: 220)
+            .frame(width: 190, height: 182)
             .frame(maxWidth: .infinity, alignment: .center)
+
             HStack(spacing: 12) {
                 Label("Открытая струна", systemImage: "circle").font(.caption2)
                 Label("Не играть", systemImage: "xmark").font(.caption2)
@@ -2671,76 +2650,88 @@ struct ProgressionView: View {
             VStack(alignment: .leading, spacing: 16) {
                 screenHeader("Генератор последовательностей", "АККОРДОВЫЕ ЦЕПОЧКИ")
                 Picker("Режим", selection: $mode) { Text("Создать").tag(0); Text("Продолжить мою").tag(1) }.pickerStyle(.segmented)
-                if mode == 0 {
-                    VStack(alignment: .leading, spacing: 12) {
-                        HStack(spacing: 10) {
-                            Button { pendingKey = key; showKeyPicker = true } label: {
-                                Label("Тональность", systemImage: "music.note")
-                                    .font(.subheadline.weight(.semibold))
-                                    .padding(.vertical, 11).padding(.horizontal, 13)
-                                    .background(AppPalette.ice.opacity(0.15), in: RoundedRectangle(cornerRadius: 11))
-                            }.buttonStyle(.plain)
-                            Spacer(minLength: 4)
-                            Text(keyTitle).font(.headline).foregroundStyle(AppPalette.ice).lineLimit(1)
-                        }
-                        Button("Сгенерировать последовательность") {
-                            let pool = chordsForKey(key)
-                            let patterns = [[0,4,5,3],[0,5,3,4],[5,3,0,4],[0,3,4,0],[1,4,0,5]]
-                            let pattern = patterns.randomElement() ?? [0,4,5,3]
-                            generated = pattern.map { pool[$0] }.joined(separator: " · ")
-                            sequence = pattern.map { pool[$0] } + Array(repeating: "", count: 4)
-                            selectedSlot = nil
-                        }.buttonStyle(.borderedProminent).tint(AppPalette.sage)
-                    }.padding(15).glassCard()
-                } else {
-                    VStack(alignment: .leading, spacing: 13) {
-                        Text("Выбери аккорд карточками").font(.headline)
-                        Text("Основная нота").font(.caption).foregroundStyle(.secondary)
-                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 7) {
-                            ForEach(roots, id: \.self) { note in
-                                Button(note) { selectedRoot = note }.font(.headline).frame(maxWidth: .infinity).padding(.vertical, 10).background(selectedRoot == note ? AppPalette.ice : .white.opacity(0.07), in: RoundedRectangle(cornerRadius: 9)).foregroundStyle(selectedRoot == note ? AppPalette.charcoal : Color.primary)
-                            }
-                        }
-                        Text("Тип аккорда").font(.caption).foregroundStyle(.secondary)
-                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 7) {
-                            ForEach(types, id: \.self) { type in
-                                Button(type.isEmpty ? "Major" : type) { selectedType = type }.font(.caption.bold()).frame(maxWidth: .infinity).padding(.vertical, 10).background(selectedType == type ? AppPalette.sage : .white.opacity(0.07), in: RoundedRectangle(cornerRadius: 9)).foregroundStyle(Color.primary)
-                            }
-                        }
-                        Text("Последовательность").font(.headline).padding(.top, 5)
-                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 7), count: 4), spacing: 8) {
-                            ForEach(sequence.indices, id: \.self) { index in
-                                Button { selectedSlot = index } label: {
-                                    VStack(spacing: 5) { Text(sequence[index].isEmpty ? "+" : sequence[index]).font(.title3.bold()); Text("Слот \(index + 1)").font(.system(size: 9)) }
-                                        .frame(maxWidth: .infinity).frame(height: 65).background(selectedSlot == index ? AppPalette.ice.opacity(0.24) : .white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12)).overlay(RoundedRectangle(cornerRadius: 12).stroke(selectedSlot == index ? AppPalette.ice : .white.opacity(0.08), lineWidth: selectedSlot == index ? 2 : 1))
+
+                VStack(alignment: .leading, spacing: 16) {
+                    if mode == 0 {
+                        VStack(alignment: .leading, spacing: 12) {
+                            HStack(spacing: 10) {
+                                Button { pendingKey = key; showKeyPicker = true } label: {
+                                    Label("Тональность", systemImage: "music.note")
+                                        .font(.subheadline.weight(.semibold))
+                                        .padding(.vertical, 11).padding(.horizontal, 13)
+                                        .background(AppPalette.ice.opacity(0.15), in: RoundedRectangle(cornerRadius: 11))
                                 }.buttonStyle(.plain)
+                                Spacer(minLength: 4)
+                                Text(keyTitle).font(.headline).foregroundStyle(AppPalette.ice).lineLimit(1)
                             }
-                        }
-                        HStack {
-                            Button(selectedSlot != nil && !sequence[selectedSlot!].isEmpty ? "Заменить аккорд" : "Добавить аккорд") {
-                                if let slot = selectedSlot { sequence[slot] = chosenChord }
-                                else if let empty = sequence.firstIndex(where: { $0.isEmpty }) { sequence[empty] = chosenChord }
-                                else { sequence.append(chosenChord) }
-                                generated = sequence.filter { !$0.isEmpty }.joined(separator: " · ")
+                            Button("Сгенерировать последовательность") {
+                                let pool = chordsForKey(key)
+                                let patterns = [[0,4,5,3],[0,5,3,4],[5,3,0,4],[0,3,4,0],[1,4,0,5]]
+                                let pattern = patterns.randomElement() ?? [0,4,5,3]
+                                generated = pattern.map { pool[$0] }.joined(separator: " · ")
+                                sequence = pattern.map { pool[$0] } + Array(repeating: "", count: 4)
                                 selectedSlot = nil
                             }.buttonStyle(.borderedProminent).tint(AppPalette.sage)
-                            Button("Очистить") { sequence = Array(repeating: "", count: max(4, sequence.count)); selectedSlot = nil }.buttonStyle(.bordered)
                         }
-                        Text("Нажми на слот, чтобы выделить его. Выбери ноту и тип, затем замени только этот аккорд.").font(.caption).foregroundStyle(.secondary)
-                    }.padding(15).glassCard()
-                }
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Текущая последовательность").font(.headline)
-                    Text(mode == 1 ? slotsFull.joined(separator: " · ") : generated).font(.title3.bold()).foregroundStyle(AppPalette.ice)
+                    } else {
+                        VStack(alignment: .leading, spacing: 13) {
+                            Text("Выбери аккорд карточками").font(.headline)
+                            Text("Основная нота").font(.caption).foregroundStyle(.secondary)
+                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 7) {
+                                ForEach(roots, id: \.self) { note in
+                                    Button(note) { selectedRoot = note }.font(.headline).frame(maxWidth: .infinity).padding(.vertical, 10).background(selectedRoot == note ? AppPalette.ice : .white.opacity(0.07), in: RoundedRectangle(cornerRadius: 9)).foregroundStyle(selectedRoot == note ? AppPalette.charcoal : Color.primary)
+                                }
+                            }
+                            Text("Тип аккорда").font(.caption).foregroundStyle(.secondary)
+                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 7) {
+                                ForEach(types, id: \.self) { type in
+                                    Button(type.isEmpty ? "Major" : type) { selectedType = type }.font(.caption.bold()).frame(maxWidth: .infinity).padding(.vertical, 10).background(selectedType == type ? AppPalette.sage : .white.opacity(0.07), in: RoundedRectangle(cornerRadius: 9)).foregroundStyle(Color.primary)
+                                }
+                            }
+                            Text("Последовательность").font(.headline).padding(.top, 5)
+                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 7), count: 4), spacing: 8) {
+                                ForEach(sequence.indices, id: \.self) { index in
+                                    Button { selectedSlot = index } label: {
+                                        VStack(spacing: 5) { Text(sequence[index].isEmpty ? "+" : sequence[index]).font(.title3.bold()); Text("Слот \(index + 1)").font(.system(size: 9)) }
+                                            .frame(maxWidth: .infinity).frame(height: 65).background(selectedSlot == index ? AppPalette.ice.opacity(0.24) : .white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12)).overlay(RoundedRectangle(cornerRadius: 12).stroke(selectedSlot == index ? AppPalette.ice : .white.opacity(0.08), lineWidth: selectedSlot == index ? 2 : 1))
+                                    }.buttonStyle(.plain)
+                                }
+                            }
+                            HStack {
+                                Button(selectedSlot != nil && !sequence[selectedSlot!].isEmpty ? "Заменить аккорд" : "Добавить аккорд") {
+                                    if let slot = selectedSlot { sequence[slot] = chosenChord }
+                                    else if let empty = sequence.firstIndex(where: { $0.isEmpty }) { sequence[empty] = chosenChord }
+                                    else { sequence.append(chosenChord) }
+                                    generated = sequence.filter { !$0.isEmpty }.joined(separator: " · ")
+                                    selectedSlot = nil
+                                }.buttonStyle(.borderedProminent).tint(AppPalette.sage)
+                                Button("Очистить") { sequence = Array(repeating: "", count: max(4, sequence.count)); selectedSlot = nil }.buttonStyle(.bordered)
+                            }
+                            Text("Нажми на слот, чтобы выделить его. Выбери ноту и тип, затем замени только этот аккорд.").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+
+                    Divider().overlay(.white.opacity(0.12))
+
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Текущая последовательность").font(.headline)
+                        Text(mode == 1 ? slotsFull.joined(separator: " · ") : generated).font(.title3.bold()).foregroundStyle(AppPalette.ice)
+                    }
                     Button("Сохранить последовательность") {
                         let value = mode == 1 ? slotsFull.joined(separator: " · ") : generated
                         if !value.isEmpty && !game.savedProgressions.contains(value) { game.savedProgressions.insert(value, at: 0) }
                     }.buttonStyle(.bordered)
                     Text("Сохранённые последовательности").font(.headline)
                     ForEach(game.savedProgressions, id: \.self) { item in
-                        HStack { Text(item).frame(maxWidth: .infinity, alignment: .leading); Button { generated = item; sequence = item.components(separatedBy: " · "); mode = 1 } label: { Image(systemName: "arrow.uturn.backward") }; Button(role: .destructive) { game.savedProgressions.removeAll { $0 == item } } label: { Image(systemName: "trash") } }.padding(10).background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
+                        HStack {
+                            Text(item).frame(maxWidth: .infinity, alignment: .leading)
+                            Button { generated = item; sequence = item.components(separatedBy: " · "); mode = 1 } label: { Image(systemName: "arrow.uturn.backward") }
+                            Button(role: .destructive) { game.savedProgressions.removeAll { $0 == item } } label: { Image(systemName: "trash") }
+                        }.padding(10).background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
                     }
-                }.padding(15).glassCard()
+                }
+                .padding(15)
+                .glassCard()
             }.padding(.horizontal, 18).padding(.bottom, 22)
         }
         .sheet(isPresented: $showKeyPicker) {
