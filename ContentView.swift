@@ -223,8 +223,6 @@ struct ContentView: View {
     @StateObject private var tuner = TunerEngine()
     @StateObject private var game = GameStore.shared
     @AppStorage("ToneGlass.LastSelectedTab") private var selectedTab = 0
-    @State private var tabInsertionEdge: Edge = .trailing
-    @State private var tabRemovalEdge: Edge = .leading
 
     var body: some View {
         NavigationStack {
@@ -242,47 +240,29 @@ struct ContentView: View {
                 ZStack {
                     if selectedTab == 0 {
                         TunerView(tuner:tuner)
-                            .transition(.asymmetric(
-                                insertion: .move(edge: tabInsertionEdge).combined(with: .opacity),
-                                removal: .move(edge: tabRemovalEdge).combined(with: .opacity)
-                            ))
+                            .transition(.opacity)
                     } else if selectedTab == 1 {
                         MetronomeView()
-                            .transition(.asymmetric(
-                                insertion: .move(edge: tabInsertionEdge).combined(with: .opacity),
-                                removal: .move(edge: tabRemovalEdge).combined(with: .opacity)
-                            ))
+                            .transition(.opacity)
                     } else if selectedTab == 2 {
                         ChordsView()
-                            .transition(.asymmetric(
-                                insertion: .move(edge: tabInsertionEdge).combined(with: .opacity),
-                                removal: .move(edge: tabRemovalEdge).combined(with: .opacity)
-                            ))
+                            .transition(.opacity)
                     } else if selectedTab == 3 {
                         ToolsView()
-                            .transition(.asymmetric(
-                                insertion: .move(edge: tabInsertionEdge).combined(with: .opacity),
-                                removal: .move(edge: tabRemovalEdge).combined(with: .opacity)
-                            ))
+                            .transition(.opacity)
                     } else {
                         SettingsView(tuner:tuner)
-                            .transition(.asymmetric(
-                                insertion: .move(edge: tabInsertionEdge).combined(with: .opacity),
-                                removal: .move(edge: tabRemovalEdge).combined(with: .opacity)
-                            ))
+                            .transition(.opacity)
                     }
                 }
                 .frame(maxWidth:.infinity,maxHeight:.infinity)
                 .clipped()
-                .animation(.spring(response:0.42,dampingFraction:0.9), value:selectedTab)
+                .animation(animationsEnabled ? .easeInOut(duration: 0.22) : nil, value: selectedTab)
                 MainTabBar(selectedTab:$selectedTab)
             }
         }
-        .onChange(of: selectedTab) { oldTab, newTab in
-            // Направление движения зависит от положения новой вкладки в панели.
-            tabInsertionEdge = newTab > oldTab ? .trailing : .leading
-            tabRemovalEdge = newTab > oldTab ? .leading : .trailing
-            // Любой переход между основными вкладками завершает активное прослушивание.
+        .onChange(of: selectedTab) { _, _ in
+            // Останавливаем микрофон при смене вкладки.
             tuner.stop()
         }
         .preferredColorScheme(appearanceTheme == "Светлая" ? .light : .dark)
@@ -299,7 +279,7 @@ struct MainTabBar: View {
     var body: some View {
         HStack(spacing:2) {
             ForEach(0..<5,id:\.self) { i in
-                Button { withAnimation(.spring(response:0.3,dampingFraction:0.82)) { selectedTab=i } } label: {
+                Button { selectedTab=i } label: {
                     VStack(spacing:5) {
                         Image(systemName:icons[i]).font(.system(size:17,weight:.semibold))
                         Text(titles[i]).font(.system(size:9,weight:.semibold,design:.rounded)).lineLimit(1).minimumScaleFactor(0.75)
