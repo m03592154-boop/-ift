@@ -941,14 +941,12 @@ struct ChordDiagram: View {
             if baseFret > 1 {
                 Text("Позиция от \(baseFret)-го лада").font(.caption2).foregroundStyle(AppPalette.ice)
             }
-
             GeometryReader { proxy in
-                let width = proxy.size.width
+                let width = proxy.size.width - 22
                 let boardTop: CGFloat = 20
                 let boardHeight: CGFloat = 160
                 let fretGap = boardHeight / 5
                 let stringGap = width / CGFloat(max(1, displayFrets.count - 1))
-
                 ZStack(alignment: .topLeading) {
                     RoundedRectangle(cornerRadius: 7)
                         .fill(Color(red: 0.20, green: 0.12, blue: 0.08))
@@ -975,6 +973,14 @@ struct ChordDiagram: View {
                                 lineWidth: fretLine == 0 && baseFret == 1 ? 3 : 1)
                     }
 
+                    ForEach(0..<5, id: \.self) { row in
+                        Text("\(baseFret + row)")
+                            .font(.system(size: 9, weight: .semibold, design: .rounded))
+                            .foregroundStyle(Color.primary.opacity(0.72))
+                            .frame(width: 18, alignment: .trailing)
+                            .position(x: -13, y: boardTop + (CGFloat(row) + 0.5) * fretGap)
+                    }
+
                     ForEach(displayFrets.indices, id: \.self) { stringIndex in
                         let fret = displayFrets[stringIndex]
                         let x = CGFloat(stringIndex) * stringGap
@@ -990,13 +996,15 @@ struct ChordDiagram: View {
                                     .fill(AppPalette.ice)
                                     .frame(width: 19, height: 19)
                                     .overlay(Circle().stroke(.white.opacity(0.75), lineWidth: 0.8))
+                                    .overlay(Text("\(fret)").font(.system(size: 8, weight: .heavy, design: .rounded)).foregroundStyle(AppPalette.charcoal))
                                     .position(x: x, y: boardTop + (CGFloat(row) + 0.5) * fretGap)
                             }
                         }
                     }
                 }
+                .padding(.leading, 22)
             }
-            .frame(width: 190, height: 182)
+            .frame(width: 170, height: 182)
             .frame(maxWidth: .infinity, alignment: .center)
 
             HStack(spacing: 12) {
@@ -2478,8 +2486,10 @@ struct IntervalsView: View {
                                                 .frame(width: 23, height: 23)
                                                 .overlay(Circle().stroke(.white.opacity(0.8), lineWidth: 1))
                                                 .overlay(
-                                                    Text(isRoot ? "1" : "2")
-                                                        .font(.system(size: 9, weight: .bold))
+                                                    Text(GuitarSetup.noteName(for: midi))
+                                                        .font(.system(size: 8, weight: .heavy, design: .rounded))
+                                                        .minimumScaleFactor(0.55)
+                                                        .lineLimit(1)
                                                         .foregroundStyle(AppPalette.charcoal)
                                                 )
                                                 .shadow(color: (isRoot ? AppPalette.sage : AppPalette.ice).opacity(0.35), radius: 5)
@@ -2519,113 +2529,148 @@ struct IntervalsView: View {
 struct ScalesView: View {
     @State private var root = "C"
     @State private var scale = "Мажор"
-    @State private var showNumbers = true
-    @State private var showNames = false
     @State private var position = 1
-    @State private var sequenceMode = "Вверх"
-    @State private var customSequence = "1-3-5-3"
-    @State private var practiceIndex = 0
-    @State private var practiceActive = false
-    @StateObject private var practiceTuner = TunerEngine()
     @AppStorage("ToneGlass.InstrumentType") private var instrumentType = "Электрогитара"
     @AppStorage("ToneGlass.StringCount") private var stringCount = 6
-    private var openMIDIs: [Int] { GuitarSetup.openMIDINotes(instrumentType: instrumentType, stringCount: stringCount) }
-    private let roots = pitchNames
-    private let patterns: [String: [Int]] = ["Мажор":[0,2,4,5,7,9,11], "Минор":[0,2,3,5,7,8,10], "Минорная пентатоника":[0,3,5,7,10], "Мажорная пентатоника":[0,2,4,7,9], "Блюзовая гамма":[0,3,5,6,7,10]]
-    private var strings: [String] { openMIDIs.map(GuitarSetup.pitchName(for:)) }
-    private var scalePitchClasses: Set<Int> { let base = roots.firstIndex(of: root) ?? 0; return Set((patterns[scale] ?? []).map { (base + $0) % 12 }) }
-    private var degreesByPitch: [Int: Int] { let base = roots.firstIndex(of: root) ?? 0; return Dictionary(uniqueKeysWithValues: (patterns[scale] ?? []).enumerated().map { ((base + $0.element) % 12, $0.offset + 1) }) }
-    private var degreeSequence: [Int] {
-        let count = (patterns[scale] ?? []).count
-        switch sequenceMode {
-        case "Вниз": return Array((1...max(1,count + 1)).reversed())
-        case "Через одну": return [1,3,5,7,2,4,6,8].filter { $0 <= count + 1 }
-        case "Своя": return customSequence.split(whereSeparator: { $0 == "-" || $0 == "," || $0.isWhitespace }).compactMap { Int($0) }.filter { $0 >= 1 && $0 <= count + 1 }
-        default: return Array(1...max(1,count)) + [count + 1]
-        }
+
+    private var openMIDIs: [Int] {
+        GuitarSetup.openMIDINotes(instrumentType: instrumentType, stringCount: stringCount)
     }
-    private var sequencePitchClasses: Set<Int> {
-        let base = roots.firstIndex(of: root) ?? 0
-        let intervals = patterns[scale] ?? []
-        return Set(degreeSequence.compactMap { degree in degree == intervals.count + 1 ? base : intervals.indices.contains(degree - 1) ? (base + intervals[degree - 1]) % 12 : nil })
+    private let roots = pitchNames
+    private let patterns: [String: [Int]] = [
+        "Мажор": [0, 2, 4, 5, 7, 9, 11],
+        "Минор": [0, 2, 3, 5, 7, 8, 10],
+        "Минорная пентатоника": [0, 3, 5, 7, 10],
+        "Мажорная пентатоника": [0, 2, 4, 7, 9],
+        "Блюзовая гамма": [0, 3, 5, 6, 7, 10]
+    ]
+
+    private var rootIndex: Int { roots.firstIndex(of: root) ?? 0 }
+    private var scaleIntervals: [Int] { patterns[scale] ?? patterns["Мажор"]! }
+    private var degreesByPitch: [Int: Int] {
+        Dictionary(uniqueKeysWithValues: scaleIntervals.enumerated().map {
+            ((rootIndex + $0.element) % 12, $0.offset + 1)
+        })
+    }
+    private var positionRange: ClosedRange<Int> {
+        let lower = (position - 1) * 4
+        return lower...(lower + 7)
     }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                screenHeader("Тренажёр гамм", "ПОЗИЦИИ НА ГРИФЕ")
-                Picker("Тип", selection: $scale) { ForEach(patterns.keys.sorted(), id: \.self) { Text($0).tag($0) } }.pickerStyle(.menu)
-                Picker("Тональность", selection: $root) { ForEach(roots, id: \.self) { Text($0).tag($0) } }.pickerStyle(.menu)
-                HStack { Toggle("Цифры", isOn: $showNumbers); Toggle("Ноты", isOn: $showNames) }.font(.caption)
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Последовательность").font(.headline)
-                    Picker("Порядок", selection: $sequenceMode) { ForEach(["Вверх", "Вниз", "Через одну", "Своя"], id: \.self) { Text($0).tag($0) } }.pickerStyle(.menu)
-                    if sequenceMode == "Своя" { TextField("Например 1-3-5-3", text: $customSequence).textFieldStyle(.roundedBorder) }
-                    Text("Ступени: " + degreeSequence.map(String.init).joined(separator: " → ")).font(.caption).foregroundStyle(AppPalette.ice)
-                    Button {
-                        if practiceActive { practiceTuner.stop(); practiceActive = false }
-                        else { practiceIndex = 0; practiceTuner.chromaticMode = true; practiceTuner.start(); practiceActive = true }
-                    } label: { Label(practiceActive ? "Остановить практику" : "Начать практику с микрофоном", systemImage: practiceActive ? "stop.fill" : "mic.fill").frame(maxWidth: .infinity).padding(11) }.buttonStyle(.borderedProminent).tint(AppPalette.sage)
-                    if practiceActive { Text("Сыграй ступень \(degreeSequence.indices.contains(practiceIndex) ? degreeSequence[practiceIndex] : 1). Следующая нота будет принята автоматически.").font(.caption).foregroundStyle(.secondary) }
-                    if let error = practiceTuner.errorMessage { Text(error).font(.caption).foregroundStyle(.red) }
-                }.padding(14).glassCard()
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack { Text("Позиция").font(.headline); Spacer(); Button { position = max(1, position - 1) } label: { Image(systemName: "chevron.left") }; Text("\(position)").monospacedDigit(); Button { position = min(5, position + 1) } label: { Image(systemName: "chevron.right") } }
+                screenHeader("Тренажёр гамм", "ВЫБЕРИ ГАММУ И ПОЗИЦИЮ")
+
+                VStack(alignment: .leading, spacing: 13) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Гамма").font(.caption).foregroundStyle(.secondary)
+                        Picker("Гамма", selection: $scale) {
+                            ForEach(patterns.keys.sorted(), id: \.self) { name in Text(name).tag(name) }
+                        }
+                        .pickerStyle(.menu)
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Тональность").font(.caption).foregroundStyle(.secondary)
+                        Picker("Тональность", selection: $root) {
+                            ForEach(roots, id: \.self) { note in Text(note).tag(note) }
+                        }
+                        .pickerStyle(.menu)
+                    }
+                }
+                .padding(14)
+                .glassCard()
+
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack {
+                        Text("Позиция на грифе").font(.headline)
+                        Spacer()
+                        Text("\(position) из 5").font(.caption.weight(.semibold)).foregroundStyle(AppPalette.ice)
+                    }
+                    HStack(spacing: 8) {
+                        ForEach(1...5, id: \.self) { option in
+                            Button { position = option } label: {
+                                Text("\(option)")
+                                    .font(.subheadline.bold())
+                                    .foregroundStyle(position == option ? AppPalette.charcoal : Color.primary)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 10)
+                                    .background(position == option ? AppPalette.ice : Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
                     fretboard
-                    Text("Свайпай по грифу, чтобы увидеть следующие лады.").font(.caption2).foregroundStyle(Color.primary.opacity(0.5))
-                }.padding(14).glassCard()
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Последовательность ступеней").font(.headline)
-                    HStack(spacing: 7) {
-                        ForEach(Array((patterns[scale] ?? []).enumerated()), id: \.offset) { i, semitone in
-                            VStack(spacing: 4) {
-                                Text("\(i + 1)").font(.headline).foregroundStyle(Color.primary).frame(width: 31, height: 31).background(scaleColor(i + 1), in: Circle())
-                                Text(roots[((roots.firstIndex(of: root) ?? 0) + semitone) % 12]).font(.caption2)
+                    HStack(spacing: 12) {
+                        ForEach(1...min(7, scaleIntervals.count), id: \.self) { degree in
+                            HStack(spacing: 4) {
+                                Circle().fill(scaleColor(degree)).frame(width: 9, height: 9)
+                                Text("\(degree)").font(.caption2.weight(.bold))
                             }
                         }
                     }
-                }.padding(14).glassCard()
-            }.padding(18)
-        }
-        .onReceive(practiceTuner.$detectedNote) { note in
-            guard practiceActive, let midi = midiNumber(for: note), !degreeSequence.isEmpty else { return }
-            let base = roots.firstIndex(of: root) ?? 0
-            let expectedDegrees = degreeSequence.map { degree -> Int in
-                let intervals = patterns[scale] ?? []
-                return degree == intervals.count + 1 ? base : (base + (intervals.indices.contains(degree - 1) ? intervals[degree - 1] : 0)) % 12
+                    .frame(maxWidth: .infinity, alignment: .center)
+                }
+                .padding(14)
+                .glassCard()
             }
-            if expectedDegrees.indices.contains(practiceIndex), midi % 12 == expectedDegrees[practiceIndex] {
-                practiceIndex += 1
-                if practiceIndex >= expectedDegrees.count { practiceActive = false; practiceTuner.stop() }
-            }
+            .padding(18)
         }
-        .onDisappear { practiceTuner.stop(); practiceActive = false }
     }
 
     private var fretboard: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            VStack(spacing: 5) {
-                HStack { Text(" ").frame(width: 24); ForEach(0...23, id: \.self) { f in Text("\(f)").font(.system(size: 9)).frame(width: 31) } }
-                ForEach(openMIDIs.indices.reversed(), id: \.self) { string in
-                    HStack(spacing: 2) {
-                        Text(strings[string]).font(.caption.bold()).frame(width: 24)
-                        ForEach(0...23, id: \.self) { fret in
-                            let pitch = (openMIDIs[string] + fret) % 12
-                            let degree = degreesByPitch[pitch]
-                            let inSequence = sequencePitchClasses.contains(pitch)
-                            let inWindow = fret >= (position - 1) * 4 && fret <= (position - 1) * 4 + 7
-                            ZStack {
-                                Circle().fill(degree != nil && inWindow && inSequence ? scaleColor(degree!) : Color.white.opacity(0.025)).frame(width: 27, height: 27)
-                                if degree != nil && inWindow && inSequence { Text(showNumbers ? "\(degree!)" : (showNames ? pitchNames[pitch] : "•")).font(.system(size: 9, weight: .bold)).foregroundStyle(Color.primary).minimumScaleFactor(0.6) }
-                            }.frame(width: 31)
-                        }
-                    }.overlay(alignment: .bottom) { Rectangle().fill(.white.opacity(0.2)).frame(height: 1).padding(.leading, 24) }
+            VStack(spacing: 0) {
+                HStack(spacing: 0) {
+                    Text(" ").frame(width: 34)
+                    ForEach(0...24, id: \.self) { fret in
+                        Text(fret == 0 ? "Откр." : "\(fret)")
+                            .font(.system(size: 9, weight: .medium))
+                            .foregroundStyle(Color.primary.opacity(0.65))
+                            .frame(width: 36, height: 22)
+                    }
                 }
-            }.padding(8).background(Color(red: 0.19, green: 0.12, blue: 0.09), in: RoundedRectangle(cornerRadius: 12))
+                VStack(spacing: 0) {
+                    ForEach(openMIDIs.indices.reversed(), id: \.self) { string in
+                        HStack(spacing: 0) {
+                            Text("\(GuitarSetup.stringNumber(for: string, count: stringCount)) · \(GuitarSetup.pitchName(for: openMIDIs[string]))")
+                                .font(.system(size: 8, weight: .bold))
+                                .foregroundStyle(AppPalette.ice)
+                                .frame(width: 34)
+                            ForEach(0...24, id: \.self) { fret in
+                                let midi = openMIDIs[string] + fret
+                                let degree = degreesByPitch[midi % 12]
+                                let highlighted = positionRange.contains(fret) && degree != nil
+                                ZStack {
+                                    Rectangle().fill(LinearGradient(colors: [Color(red: 0.39, green: 0.23, blue: 0.13), Color(red: 0.25, green: 0.13, blue: 0.08)], startPoint: .top, endPoint: .bottom))
+                                    if fret > 0 {
+                                        Rectangle().fill(LinearGradient(colors: [.white.opacity(0.65), .black.opacity(0.55)], startPoint: .leading, endPoint: .trailing))
+                                            .frame(width: 3).frame(maxWidth: .infinity, alignment: .leading)
+                                    }
+                                    Rectangle().fill(.white.opacity(0.32))
+                                        .frame(height: string == openMIDIs.count - 1 ? 1.5 : string == 0 ? 2.5 : 1.8)
+                                    if highlighted, let degree {
+                                        Circle().fill(scaleColor(degree))
+                                            .frame(width: 24, height: 24)
+                                            .overlay(Circle().stroke(.white.opacity(0.8), lineWidth: 1))
+                                            .overlay(Text("\(degree)").font(.system(size: 9, weight: .heavy)).foregroundStyle(.white))
+                                            .shadow(color: scaleColor(degree).opacity(0.35), radius: 4)
+                                    }
+                                }
+                                .frame(width: 36, height: 31)
+                            }
+                        }
+                    }
+                }
+                .overlay(RoundedRectangle(cornerRadius: 5).stroke(Color(red: 0.65, green: 0.43, blue: 0.25).opacity(0.65), lineWidth: 1))
+            }
+            .padding(7)
+            .background(Color(red: 0.12, green: 0.075, blue: 0.05), in: RoundedRectangle(cornerRadius: 12))
         }
     }
+
     private func scaleColor(_ degree: Int) -> Color {
-        [Color(red:0.78,green:0.25,blue:0.31), .orange, .yellow, .green, .blue, .purple, Color.pink][(degree - 1) % 7]
+        [Color(red: 0.78, green: 0.25, blue: 0.31), .orange, .yellow, .green, .blue, .purple, .pink][(degree - 1) % 7]
     }
 }
 
