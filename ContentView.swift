@@ -409,7 +409,7 @@ struct ContentView: View {
         }
         .preferredColorScheme(appearanceTheme == "Светлая" ? .light : .dark)
         .tint(AppPalette.ice)
-        .onAppear { tuner.referenceFrequency = 440 }
+        .onAppear { _ = LocalNotificationManager.shared; tuner.referenceFrequency = 440 }
         }
     }
 }
