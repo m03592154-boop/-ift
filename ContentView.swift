@@ -239,21 +239,42 @@ struct ContentView: View {
                 Circle().fill(AppPalette.sage.opacity(0.16)).frame(width:260,height:260).blur(radius:85).offset(x:-150,y:-280)
             }
             VStack(spacing:0) {
-                Group {
-                    switch selectedTab {
-                    case 0: TunerView(tuner:tuner)
-                    case 1: MetronomeView()
-                    case 2: ChordsView()
-                    case 3: ToolsView()
-                    default: SettingsView(tuner:tuner)
+                ZStack {
+                    if selectedTab == 0 {
+                        TunerView(tuner:tuner)
+                            .transition(.asymmetric(
+                                insertion: .move(edge: tabInsertionEdge).combined(with: .opacity),
+                                removal: .move(edge: tabRemovalEdge).combined(with: .opacity)
+                            ))
+                    } else if selectedTab == 1 {
+                        MetronomeView()
+                            .transition(.asymmetric(
+                                insertion: .move(edge: tabInsertionEdge).combined(with: .opacity),
+                                removal: .move(edge: tabRemovalEdge).combined(with: .opacity)
+                            ))
+                    } else if selectedTab == 2 {
+                        ChordsView()
+                            .transition(.asymmetric(
+                                insertion: .move(edge: tabInsertionEdge).combined(with: .opacity),
+                                removal: .move(edge: tabRemovalEdge).combined(with: .opacity)
+                            ))
+                    } else if selectedTab == 3 {
+                        ToolsView()
+                            .transition(.asymmetric(
+                                insertion: .move(edge: tabInsertionEdge).combined(with: .opacity),
+                                removal: .move(edge: tabRemovalEdge).combined(with: .opacity)
+                            ))
+                    } else {
+                        SettingsView(tuner:tuner)
+                            .transition(.asymmetric(
+                                insertion: .move(edge: tabInsertionEdge).combined(with: .opacity),
+                                removal: .move(edge: tabRemovalEdge).combined(with: .opacity)
+                            ))
                     }
                 }
-                .id(selectedTab)
-                .transition(.asymmetric(
-                    insertion: .move(edge: tabInsertionEdge).combined(with: .opacity),
-                    removal: .move(edge: tabRemovalEdge).combined(with: .opacity)
-                ))
                 .frame(maxWidth:.infinity,maxHeight:.infinity)
+                .clipped()
+                .animation(.spring(response:0.42,dampingFraction:0.9), value:selectedTab)
                 MainTabBar(selectedTab:$selectedTab)
             }
         }
