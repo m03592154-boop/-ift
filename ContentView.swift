@@ -4,6 +4,7 @@ import AVKit
 import UIKit
 import AudioToolbox
 import Combine
+import UserNotifications
 
 // MARK: - Tone Glass palette
 
@@ -14,6 +15,146 @@ enum AppPalette {
     static let slate = Color(red: 104/255, green: 121/255, blue: 150/255)
     static let background = Color(red: 22/255, green: 27/255, blue: 27/255)
 }
+
+
+// MARK: - Local iOS notifications
+
+final class LocalNotificationManager: NSObject, ObservableObject, UNUserNotificationCenterDelegate {
+    static let shared = LocalNotificationManager()
+    private let center = UNUserNotificationCenter.current()
+
+    private override init() {
+        super.init()
+        center.delegate = self
+    }
+
+    func requestPermission(completion: @escaping (Bool) -> Void) {
+        center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
+            DispatchQueue.main.async { completion(granted) }
+        }
+    }
+
+    func updateDailyReminder(enabled: Bool, hour: Int, minute: Int) {
+        let identifier = "ToneGlass.DailyPracticeReminder"
+        center.removePendingNotificationRequests(withIdentifiers: [identifier])
+        guard enabled else { return }
+        requestPermission { [weak self] granted in
+            guard granted, let self else { return }
+            let content = UNMutableNotificationContent()
+            content.title = "Время взять гитару! 🎸"
+            content.body = "Немного практики сегодня — и ты станешь ещё увереннее. Продолжи обучение в Академии."
+            content.sound = .default
+            content.userInfo = ["destination": "academy"]
+            var components = DateComponents()
+            components.hour = hour
+            components.minute = minute
+            let trigger = UNCalendarNotificationTrigger(dateMatching: components, repeats: true)
+            self.center.add(UNNotificationRequest(identifier: identifier, content: content, trigger: trigger))
+        }
+    }
+
+    func sendTestNotification() {
+        requestPermission { [weak self] granted in
+            guard granted, let self else { return }
+            let content = UNMutableNotificationContent()
+            content.title = "ToneGlass 🎸"
+            content.body = "Уведомления работают! Нажми, чтобы открыть Академию."
+            content.sound = .default
+            content.userInfo = ["destination": "academy"]
+            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 5, repeats: false)
+            self.center.add(UNNotificationRequest(identifier: "ToneGlass.Test.\(UUID().uuidString)", content: content, trigger: trigger))
+        }
+    }
+
+    func sendAchievementNotification(_ name: String) {
+        let content = UNMutableNotificationContent()
+        content.title = "Новое достижение! 🏆"
+        content.body = "Открыто достижение «\(name)»."
+        content.sound = .default
+        content.userInfo = ["destination": "profile"]
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false)
+        center.add(UNNotificationRequest(identifier: "ToneGlass.Achievement.\(UUID().uuidString)", content: content, trigger: trigger))
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .sound, .badge])
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                withCompletionHandler completionHandler: @escaping () -> Void) {
+        let destination = response.notification.request.content.userInfo["destination"] as? String
+        DispatchQueue.main.async {
+            if destination == "academy" {
+                UserDefaults.standard.set(3, forKey: "ToneGlass.LastSelectedTab")
+                UserDefaults.standard.set("Академия", forKey: "ToneGlass.LastSelectedTool")
+            } else if destination == "profile" {
+                UserDefaults.standard.set(4, forKey: "ToneGlass.LastSelectedTab")
+            }
+            completionHandler()
+        }
+    }
+}
+
+struct NotificationsSettingsView: View {
+    @AppStorage("ToneGlass.Notifications.DailyEnabled") private var dailyEnabled = false
+    @AppStorage("ToneGlass.Notifications.ReminderDate") private var reminderDate = Calendar.current.date(from: DateComponents(hour: 18, minute: 0)) ?? Date()
+    @State private var permissionDenied = false
+
+    private var hour: Int { Calendar.current.component(.hour, from: reminderDate) }
+    private var minute: Int { Calendar.current.component(.minute, from: reminderDate) }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Label("Напоминания о занятиях", systemImage: "bell.badge.fill").font(.headline)
+                    Text("Локальные уведомления будут приходить прямо на iPhone. Интернет и сервер не нужны.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Toggle("Ежедневное напоминание", isOn: $dailyEnabled)
+                        .onChange(of: dailyEnabled) { _, enabled in
+                            LocalNotificationManager.shared.updateDailyReminder(enabled: enabled, hour: hour, minute: minute)
+                        }
+                    if dailyEnabled {
+                        DatePicker("Время напоминания", selection: $reminderDate, displayedComponents: .hourAndMinute)
+                            .onChange(of: reminderDate) { _, _ in
+                                LocalNotificationManager.shared.updateDailyReminder(enabled: true, hour: hour, minute: minute)
+                            }
+                    }
+                }.padding(16).glassCard()
+
+                VStack(alignment: .leading, spacing: 10) {
+                    Label("Достижения", systemImage: "trophy.fill").font(.headline)
+                    Text("Когда открывается новое достижение, ToneGlass отправляет отдельное уведомление.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }.padding(16).glassCard()
+
+                Button { LocalNotificationManager.shared.sendTestNotification() } label: {
+                    Label("Отправить тестовое уведомление", systemImage: "paperplane.fill")
+                        .font(.headline).frame(maxWidth: .infinity).padding(16)
+                        .background(AppPalette.ice.opacity(0.16), in: RoundedRectangle(cornerRadius: 16))
+                }.buttonStyle(.plain)
+
+                if permissionDenied {
+                    Text("Уведомления запрещены в iOS. Разреши их в Настройки → Уведомления → ToneGlass.")
+                        .font(.caption).foregroundStyle(.orange)
+                }
+            }.padding(18)
+        }
+        .background(Color.clear)
+        .navigationTitle("Уведомления")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            UNUserNotificationCenter.current().getNotificationSettings { settings in
+                DispatchQueue.main.async { permissionDenied = settings.authorizationStatus == .denied }
+            }
+            if dailyEnabled {
+                LocalNotificationManager.shared.updateDailyReminder(enabled: true, hour: hour, minute: minute)
+            }
+        }
+    }
+}
+
 
 // MARK: - Persistent local game data
 
@@ -121,6 +262,7 @@ final class GameStore: ObservableObject {
     func unlockAchievement(_ id: Int) {
         guard !achievements.contains(id) else { return }
         achievements.insert(id)
+        LocalNotificationManager.shared.sendAchievementNotification(achievementNames[id])
         trainingHistory.insert("Получено достижение: \(achievementNames[id])", at: 0)
         stars += 5
         xp += 25
@@ -2893,6 +3035,9 @@ struct SettingsView: View {
                     }
                     NavigationLink { AudioOutputSettingsView() } label: {
                         settingsCard("Вывод звука", "Динамик, наушники и Bluetooth", "speaker.wave.2.fill")
+                    }
+                    NavigationLink { NotificationsSettingsView() } label: {
+                        settingsCard("Уведомления", "Напоминания и достижения на iPhone", "bell.badge.fill")
                     }
                     VStack(alignment: .leading, spacing: 8) {
                         Label("Информация", systemImage: "info.circle").font(.headline)
