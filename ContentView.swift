@@ -2554,7 +2554,7 @@ struct ScalesView: View {
     }
     private var positionRange: ClosedRange<Int> {
         let lower = (position - 1) * 4
-        return lower...(lower + 7)
+        return lower...(lower + 4)
     }
 
     var body: some View {
@@ -2562,45 +2562,64 @@ struct ScalesView: View {
             VStack(alignment: .leading, spacing: 16) {
                 screenHeader("Тренажёр гамм", "ВЫБЕРИ ГАММУ И ПОЗИЦИЮ")
 
-                VStack(alignment: .leading, spacing: 13) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Гамма").font(.caption).foregroundStyle(.secondary)
-                        Picker("Гамма", selection: $scale) {
-                            ForEach(patterns.keys.sorted(), id: \.self) { name in Text(name).tag(name) }
+                VStack(alignment: .leading, spacing: 16) {
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Гамма").font(.caption).foregroundStyle(.secondary)
+                            Picker("Гамма", selection: $scale) {
+                                ForEach(patterns.keys.sorted(), id: \.self) { name in Text(name).tag(name) }
+                            }
+                            .pickerStyle(.menu)
+                            .tint(AppPalette.ice)
                         }
-                        .pickerStyle(.menu)
-                    }
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Тональность").font(.caption).foregroundStyle(.secondary)
-                        Picker("Тональность", selection: $root) {
-                            ForEach(roots, id: \.self) { note in Text(note).tag(note) }
-                        }
-                        .pickerStyle(.menu)
-                    }
-                }
-                .padding(14)
-                .glassCard()
+                        .frame(maxWidth: .infinity, alignment: .leading)
 
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack {
-                        Text("Позиция на грифе").font(.headline)
-                        Spacer()
-                        Text("\(position) из 5").font(.caption.weight(.semibold)).foregroundStyle(AppPalette.ice)
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Тональность").font(.caption).foregroundStyle(.secondary)
+                            Picker("Тональность", selection: $root) {
+                                ForEach(roots, id: \.self) { note in Text(note).tag(note) }
+                            }
+                            .pickerStyle(.menu)
+                            .tint(AppPalette.ice)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    HStack(spacing: 8) {
-                        ForEach(1...5, id: \.self) { option in
-                            Button { position = option } label: {
-                                Text("\(option)")
-                                    .font(.subheadline.bold())
+
+                    Rectangle()
+                        .fill(Color.primary.opacity(0.1))
+                        .frame(height: 1)
+
+                    VStack(alignment: .leading, spacing: 11) {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("Вариант игры").font(.headline)
+                                Text("Выбери одну аппликатуру").font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Text("\(position) из 5")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(AppPalette.ice)
+                        }
+                        HStack(spacing: 8) {
+                            ForEach(1...5, id: \.self) { option in
+                                Button { withAnimation(.easeInOut(duration: 0.18)) { position = option } } label: {
+                                    VStack(spacing: 3) {
+                                        Text("\(option)").font(.subheadline.bold())
+                                        Text(option == 1 ? "1–4" : "\((option - 1) * 4)–\(option * 4)")
+                                            .font(.system(size: 8, weight: .medium))
+                                    }
                                     .foregroundStyle(position == option ? AppPalette.charcoal : Color.primary)
                                     .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 10)
+                                    .padding(.vertical, 8)
                                     .background(position == option ? AppPalette.ice : Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
+                                }
+                                .buttonStyle(.plain)
                             }
-                            .buttonStyle(.plain)
                         }
                     }
+
                     fretboard
+
                     HStack(spacing: 12) {
                         ForEach(1...min(7, scaleIntervals.count), id: \.self) { degree in
                             HStack(spacing: 4) {
@@ -2611,6 +2630,7 @@ struct ScalesView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .center)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(14)
                 .glassCard()
             }
