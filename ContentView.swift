@@ -2453,6 +2453,14 @@ final class StudioAudioEngine: ObservableObject {
 
     func beginRecording(overdub: [StudioTrack], bpm: Int, beatsPerBar: Int, metronome: Bool, countInBars: Int) async throws -> String {
         guard !isRecording else { throw NSError(domain: "ToneGlassStudio", code: 1, userInfo: [NSLocalizedDescriptionKey: "Запись уже идёт."]) }
+        let microphoneGranted = await withCheckedContinuation { continuation in
+            AVAudioSession.sharedInstance().requestRecordPermission { granted in
+                continuation.resume(returning: granted)
+            }
+        }
+        guard microphoneGranted else {
+            throw NSError(domain: "ToneGlassStudio", code: 3, userInfo: [NSLocalizedDescriptionKey: "Разреши ToneGlass доступ к микрофону в настройках iPhone."])
+        }
         stopPlayback()
         try configureSession()
         let session = AVAudioSession.sharedInstance()
