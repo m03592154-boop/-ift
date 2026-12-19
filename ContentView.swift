@@ -1247,14 +1247,13 @@ struct ToolsView: View {
                     VStack(alignment:.leading,spacing:16) {
                         screenHeader("Инструменты","TONE GLASS")
                         ForEach(Array(tools.enumerated()),id:\.offset) { index,item in
-                            Button { if item.0 != "Редактор табулатур" { withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) { selectedTool=item.0 } } } label: {
+                            Button { withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) { selectedTool=item.0 } } label: {
                                 HStack(spacing:14) {
                                     Image(systemName:item.1).font(.system(size:23)).foregroundStyle(AppPalette.ice).frame(width:48,height:48).background(AppPalette.ice.opacity(0.12),in:RoundedRectangle(cornerRadius:14))
                                     VStack(alignment:.leading,spacing:4) { Text(item.0).font(.headline).foregroundStyle(Color.primary); Text(item.2).font(.caption).foregroundStyle(Color.primary.opacity(0.55)) }
                                     Spacer(); Image(systemName:"chevron.right").foregroundStyle(Color.primary.opacity(0.4))
-                                }.padding(15).glassCard().opacity(item.0 == "Редактор табулатур" ? 0.42 : 1)
-                                    .overlay(alignment: .topTrailing) { if item.0 == "Редактор табулатур" { Label("Временно недоступен", systemImage: "lock.fill").font(.system(size: 9, weight: .bold)).padding(6).background(.black.opacity(0.35), in: Capsule()).padding(8) } }
-                            }.buttonStyle(.plain).disabled(item.0 == "Редактор табулатур")
+                                }.padding(15).glassCard()
+                            }.buttonStyle(.plain)
                         }
                     }.padding(.horizontal,18).padding(.bottom,18)
                 }
@@ -1273,7 +1272,7 @@ struct ToolDetailView: View {
             switch title {
             case "Академия": AcademyView()
             case "Визуализатор грифа": FretVisualizerView()
-            case "Редактор табулатур": EmptyView()
+            case "Редактор табулатур": TabEditorView()
             case "Каподастр": CapoView()
             case "Библиотека интервалов": IntervalsView()
             case "Тренажёр гамм": ScalesView()
@@ -2310,13 +2309,459 @@ struct FretVisualizerView: View {
     }
 }
 
-// Редактор табулатур временно отключён в интерфейсе инструментов.
-// Оставляем лёгкую заглушку, чтобы незавершённое воспроизведение не участвовало в компиляции.
+// MARK: - Tab editor
+
+struct TabEditorEvent: Codable, Identifiable {
+    var id = UUID()
+    var measure: Int
+    var step: Int
+    var stringIndex: Int
+    var fret: Int
+    var durationSteps: Int
+    var isRest: Bool = false
+}
+
 struct TabEditorView: View {
+    @State private var title = "Моя композиция"
+    @State private var numerator = 4
+    @State private var denominator = 4
+    @State private var bpm = 120
+    @State private var events: [TabEditorEvent] = []
+    @State private var selectedMeasure = 0
+    @State private var selectedStep = 0
+    @State private var selectedString = 0
+    @State private var selectedFret = 0
+    @State private var selectedDuration = 4
+    @State private var isPlaying = false
+    @State private var playhead = 0
+    @State private var showExport = false
+    @State private var exportImage: UIImage?
+    @State private var showShare = false
+    @State private var exportKind = 0
+    @State private var showSaved = false
+    @State private var showDeleteConfirmation = false
+
+    private let stringNames = ["e", "B", "G", "D", "A", "E"]
+    private let durationOptions: [(String, Int)] = [("1/16", 1), ("1/8", 2), ("1/4", 4), ("1/2", 8), ("Целая", 16)]
+    private var stepsPerMeasure: Int { max(1, numerator * 16 / denominator) }
+    private var measureCount: Int { max(2, (events.map(\.measure).max() ?? 0) + 2, selectedMeasure + 2) }
+    private var totalSteps: Int { measureCount * stepsPerMeasure }
+    private var selectedEvent: TabEditorEvent? {
+        events.first { $0.measure == selectedMeasure && $0.step == selectedStep && $0.stringIndex == selectedString && !$0.isRest }
+    }
+
     var body: some View {
-        EmptyView()
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 15) {
+                    HStack(spacing: 8) {
+                        TextField("Название композиции", text: $title)
+                            .font(.headline)
+                            .textFieldStyle(.plain)
+                        Spacer(minLength: 4)
+                        Button { undoLastEvent() } label: { Image(systemName: "undo") }
+                            .disabled(events.isEmpty)
+                        Button { saveDraft() } label: { Image(systemName: "square.and.arrow.down") }
+                        Button { showExport = true } label: { Image(systemName: "square.and.arrow.up") }
+                    }
+                    .padding(14).glassCard()
+
+                    HStack(spacing: 10) {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("РАЗМЕР").font(.caption2.bold()).foregroundStyle(.secondary)
+                            Menu {
+                                ForEach([2,3,4,5,6,7,9,12], id: \.self) { top in
+                                    Button("\(top)/4") { numerator = top; denominator = 4; normalizeSelection() }
+                                }
+                                Divider()
+                                ForEach([6,9,12], id: \.self) { top in
+                                    Button("\(top)/8") { numerator = top; denominator = 8; normalizeSelection() }
+                                }
+                            } label: {
+                                HStack { Text("\(numerator)/\(denominator)").font(.headline); Image(systemName: "chevron.down").font(.caption) }
+                                    .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                                    .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
+                            }
+                        }
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("ТЕМП").font(.caption2.bold()).foregroundStyle(.secondary)
+                            HStack(spacing: 8) {
+                                Button { bpm = max(30, bpm - 1) } label: { Image(systemName: "minus.circle.fill") }
+                                Text("\(bpm)").font(.headline.monospacedDigit())
+                                Button { bpm = min(1000, bpm + 1) } label: { Image(systemName: "plus.circle.fill") }
+                                Text("BPM").font(.caption).foregroundStyle(.secondary)
+                            }.frame(maxWidth: .infinity).padding(12)
+                                .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
+                        }
+                    }.padding(14).glassCard()
+
+                    VStack(alignment: .leading, spacing: 9) {
+                        HStack {
+                            Text("РИТМ").font(.caption.bold()).tracking(1).foregroundStyle(.secondary)
+                            Spacer()
+                            Text("Доли такта").font(.caption2).foregroundStyle(.secondary)
+                        }
+                        HStack(spacing: 3) {
+                            ForEach(0..<stepsPerMeasure, id: \.self) { step in
+                                let isBeat = step % max(1, 16 / denominator) == 0
+                                Text(isBeat ? "\(step / max(1, 16 / denominator) + 1)" : "·")
+                                    .font(.system(size: 10, weight: isBeat ? .bold : .regular))
+                                    .foregroundStyle(isBeat ? AppPalette.ice : .secondary)
+                                    .frame(maxWidth: .infinity).frame(height: 27)
+                                    .background(step == selectedStep ? AppPalette.sage.opacity(0.28) : .white.opacity(0.045), in: RoundedRectangle(cornerRadius: 5))
+                            }
+                        }
+                        Text("Одна ячейка — шестнадцатая доля. Выбери позицию в табулатуре ниже.")
+                            .font(.caption2).foregroundStyle(.secondary)
+                    }.padding(14).glassCard()
+
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Text("ТАБУЛАТУРА").font(.caption.bold()).tracking(1).foregroundStyle(.secondary)
+                            Spacer()
+                            Text("← прокручивай →").font(.caption2).foregroundStyle(.secondary)
+                        }
+                        ScrollView(.horizontal, showsIndicators: true) {
+                            HStack(alignment: .top, spacing: 12) {
+                                ForEach(0..<measureCount, id: \.self) { measure in
+                                    measureCard(measure)
+                                }
+                            }.padding(.vertical, 3)
+                        }
+                        Text("Такт добавляется автоматически по мере заполнения композиции.")
+                            .font(.caption2).foregroundStyle(.secondary)
+                    }.padding(14).glassCard()
+
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("ДОБАВИТЬ ЭЛЕМЕНТ").font(.caption.bold()).tracking(1).foregroundStyle(.secondary)
+                        HStack {
+                            Text("Такт \(selectedMeasure + 1), позиция \(selectedStep + 1)")
+                                .font(.subheadline.weight(.semibold))
+                            Spacer()
+                        }
+                        HStack(spacing: 8) {
+                            Picker("Струна", selection: $selectedString) {
+                                ForEach(0..<6, id: \.self) { index in
+                                    Text("\(stringNames[index]) струна").tag(index)
+                                }
+                            }.pickerStyle(.menu).tint(AppPalette.ice)
+                            Spacer()
+                            Stepper("Лад \(selectedFret)", value: $selectedFret, in: 0...24)
+                                .font(.subheadline)
+                        }
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("ДЛИТЕЛЬНОСТЬ").font(.caption2.bold()).foregroundStyle(.secondary)
+                            HStack(spacing: 6) {
+                                ForEach(durationOptions, id: \.1) { option in
+                                    Button {
+                                        selectedDuration = option.1
+                                    } label: {
+                                        Text(option.0).font(.caption.weight(.semibold))
+                                            .frame(maxWidth: .infinity).padding(.vertical, 10)
+                                            .background(selectedDuration == option.1 ? AppPalette.sage.opacity(0.3) : .white.opacity(0.06), in: RoundedRectangle(cornerRadius: 9))
+                                            .overlay(RoundedRectangle(cornerRadius: 9).stroke(selectedDuration == option.1 ? AppPalette.sage : .clear, lineWidth: 1))
+                                    }.buttonStyle(.plain)
+                                }
+                            }
+                        }
+                        HStack(spacing: 9) {
+                            Button { addNote() } label: {
+                                Label("Добавить ноту", systemImage: "plus")
+                                    .frame(maxWidth: .infinity).padding(12)
+                                    .background(AppPalette.sage.opacity(0.24), in: RoundedRectangle(cornerRadius: 12))
+                            }.buttonStyle(.plain)
+                            Button { addRest() } label: {
+                                Label("Пауза", systemImage: "pause")
+                                    .frame(maxWidth: .infinity).padding(12)
+                                    .background(AppPalette.ice.opacity(0.15), in: RoundedRectangle(cornerRadius: 12))
+                            }.buttonStyle(.plain)
+                        }
+                        if selectedEvent != nil {
+                            Button(role: .destructive) { removeSelectedEvent() } label: {
+                                Label("Удалить выбранную ноту", systemImage: "trash")
+                                    .font(.caption.weight(.semibold)).frame(maxWidth: .infinity).padding(10)
+                            }
+                        }
+                    }.padding(14).glassCard()
+                }
+                .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 18)
+            }
+
+            HStack(spacing: 24) {
+                Button { playhead = 0; selectedMeasure = 0; selectedStep = 0 } label: { Image(systemName: "backward.end.fill") }
+                Button { isPlaying.toggle() } label: {
+                    Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                        .font(.title2).frame(width: 48, height: 48)
+                        .background(AppPalette.ice.opacity(0.2), in: Circle())
+                }
+                Button { isPlaying = false; playhead = 0 } label: { Image(systemName: "stop.fill") }
+                Spacer()
+                Text("Такт \(playhead / max(1, stepsPerMeasure) + 1)")
+                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 22).padding(.vertical, 10)
+            .background(.ultraThinMaterial)
+        }
+        .navigationBarHidden(true)
+        .onAppear(perform: loadDraft)
+        .onReceive(Timer.publish(every: 0.1, on: .main, in: .common).autoconnect()) { _ in
+            guard isPlaying else { return }
+            let interval = 60.0 / Double(max(30, bpm)) / 4.0
+            let expected = Int(Date.timeIntervalSinceReferenceDate / interval)
+            if expected != playhead {
+                playhead = (playhead + 1) % max(1, totalSteps)
+                if playhead % max(1, 16 / denominator) == 0 {
+                    AudioServicesPlaySystemSound(1104)
+                }
+                selectedMeasure = playhead / stepsPerMeasure
+                selectedStep = playhead % stepsPerMeasure
+            }
+        }
+        .sheet(isPresented: $showExport) {
+            exportSheet
+                .presentationDetents([.medium])
+                .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $showShare) {
+            if let exportImage { TabEditorShareSheet(items: [exportImage]) }
+        }
+        .alert("Табулатура сохранена", isPresented: $showSaved) {
+            Button("Хорошо", role: .cancel) { }
+        } message: {
+            Text("Черновик сохранён на этом iPhone.")
+        }
+        .alert("Удалить элемент?", isPresented: $showDeleteConfirmation) {
+            Button("Отмена", role: .cancel) { }
+            Button("Удалить", role: .destructive) { removeSelectedEvent() }
+        }
+    }
+
+    private func measureCard(_ measure: Int) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("ТАКТ \(measure + 1)").font(.caption.bold()).foregroundStyle(AppPalette.ice)
+                Spacer()
+                if measure == selectedMeasure { Image(systemName: "scope").foregroundStyle(AppPalette.sage) }
+            }
+            ForEach(0..<6, id: \.self) { string in
+                HStack(spacing: 2) {
+                    Text(stringNames[string]).font(.system(size: 10, weight: .bold)).foregroundStyle(.secondary).frame(width: 12)
+                    ForEach(0..<stepsPerMeasure, id: \.self) { step in
+                        let event = events.first { $0.measure == measure && $0.step == step && $0.stringIndex == string && !$0.isRest }
+                        Button {
+                            selectedMeasure = measure
+                            selectedStep = step
+                            selectedString = string
+                            if let event { selectedFret = event.fret; selectedDuration = event.durationSteps }
+                        } label: {
+                            Text(event.map { String($0.fret) } ?? (measure == selectedMeasure && step == selectedStep && string == selectedString ? "·" : ""))
+                                .font(.system(size: 9, weight: .bold, design: .rounded))
+                                .foregroundStyle(event == nil ? (measure == selectedMeasure && step == selectedStep && string == selectedString ? AppPalette.ice : .secondary) : AppPalette.charcoal)
+                                .frame(width: 19, height: 25)
+                                .background(event == nil ? (measure == selectedMeasure && step == selectedStep && string == selectedString ? AppPalette.ice.opacity(0.22) : .white.opacity(0.035)) : AppPalette.sage, in: RoundedRectangle(cornerRadius: 5))
+                        }.buttonStyle(.plain)
+                    }
+                }
+            }
+            HStack(spacing: 3) {
+                ForEach(0..<stepsPerMeasure, id: \.self) { step in
+                    let rest = events.first { $0.measure == measure && $0.step == step && $0.isRest }
+                    Button {
+                        selectedMeasure = measure; selectedStep = step
+                    } label: {
+                        Text(rest == nil ? "·" : "П")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(rest == nil ? .secondary : AppPalette.ice)
+                            .frame(width: 19, height: 17)
+                            .background(.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 4))
+                    }.buttonStyle(.plain)
+                }
+            }.padding(.leading, 14)
+        }
+        .padding(10)
+        .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(measure == selectedMeasure ? AppPalette.ice.opacity(0.45) : .white.opacity(0.07), lineWidth: 1))
+    }
+
+    private var exportSheet: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Экспорт композиции").font(.title3.bold())
+            exportOption("Только табулатура", symbol: "text.alignleft", kind: 0)
+            exportOption("Только ноты", symbol: "music.note", kind: 1)
+            exportOption("Ноты + табулатура", symbol: "rectangle.split.2x1", kind: 2)
+            Button {
+                createExport()
+            } label: {
+                Label("Создать изображение PNG", systemImage: "square.and.arrow.down")
+                    .font(.headline).frame(maxWidth: .infinity).padding(13)
+                    .background(AppPalette.sage.opacity(0.25), in: RoundedRectangle(cornerRadius: 12))
+            }.buttonStyle(.plain).disabled(events.isEmpty)
+            Text("Откроется системное меню iOS: можно сохранить изображение в Фото или Файлы.")
+                .font(.caption2).foregroundStyle(.secondary)
+        }.padding(22)
+    }
+
+    private func exportOption(_ label: String, symbol: String, kind: Int) -> some View {
+        Button { exportKind = kind } label: {
+            HStack {
+                Image(systemName: symbol).frame(width: 25)
+                Text(label)
+                Spacer()
+                if exportKind == kind { Image(systemName: "checkmark.circle.fill").foregroundStyle(AppPalette.sage) }
+            }
+            .padding(12)
+            .background(exportKind == kind ? AppPalette.sage.opacity(0.18) : .white.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
+        }.buttonStyle(.plain)
+    }
+
+    private func addNote() {
+        events.removeAll { $0.measure == selectedMeasure && $0.step == selectedStep && $0.stringIndex == selectedString && !$0.isRest }
+        events.append(TabEditorEvent(measure: selectedMeasure, step: selectedStep, stringIndex: selectedString, fret: selectedFret, durationSteps: selectedDuration))
+        events.sort { ($0.measure, $0.step, $0.stringIndex) < ($1.measure, $1.step, $1.stringIndex) }
+        if selectedStep + selectedDuration >= stepsPerMeasure {
+            selectedMeasure += 1
+            selectedStep = 0
+        } else {
+            selectedStep += selectedDuration
+        }
+        saveDraftSilently()
+    }
+
+    private func addRest() {
+        events.removeAll { $0.measure == selectedMeasure && $0.step == selectedStep && $0.isRest }
+        events.append(TabEditorEvent(measure: selectedMeasure, step: selectedStep, stringIndex: -1, fret: 0, durationSteps: selectedDuration, isRest: true))
+        if selectedStep + selectedDuration >= stepsPerMeasure {
+            selectedMeasure += 1; selectedStep = 0
+        } else { selectedStep += selectedDuration }
+        saveDraftSilently()
+    }
+
+    private func removeSelectedEvent() {
+        events.removeAll { $0.measure == selectedMeasure && $0.step == selectedStep && ($0.stringIndex == selectedString || $0.isRest) }
+        saveDraftSilently()
+    }
+
+    private func undoLastEvent() {
+        guard !events.isEmpty else { return }
+        events.removeLast()
+        saveDraftSilently()
+    }
+
+    private func normalizeSelection() {
+        selectedStep = min(selectedStep, max(0, stepsPerMeasure - 1))
+        selectedMeasure = min(selectedMeasure, max(0, measureCount - 1))
+    }
+
+    private func loadDraft() {
+        guard let data = UserDefaults.standard.data(forKey: "ToneGlass.TabEditor.Draft"),
+              let draft = try? JSONDecoder().decode([TabEditorEvent].self, from: data) else { return }
+        events = draft
+    }
+
+    private func saveDraftSilently() {
+        if let data = try? JSONEncoder().encode(events) {
+            UserDefaults.standard.set(data, forKey: "ToneGlass.TabEditor.Draft")
+        }
+    }
+
+    private func saveDraft() {
+        saveDraftSilently()
+        showSaved = true
+    }
+
+    @MainActor private func createExport() {
+        let document = TabEditorExportDocument(title: title, events: events, kind: exportKind, numerator: numerator, denominator: denominator, bpm: bpm)
+        let renderer = ImageRenderer(content: document.frame(width: 1100))
+        renderer.scale = 2
+        guard let image = renderer.uiImage else { return }
+        exportImage = image
+        showExport = false
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { showShare = true }
     }
 }
+
+struct TabEditorExportDocument: View {
+    let title: String
+    let events: [TabEditorEvent]
+    let kind: Int
+    let numerator: Int
+    let denominator: Int
+    let bpm: Int
+    private let strings = ["e", "B", "G", "D", "A", "E"]
+    private let openMIDIs = [64, 59, 55, 50, 45, 40]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 24) {
+            Text(title.isEmpty ? "Без названия" : title).font(.system(size: 34, weight: .bold))
+            Text("\(numerator)/\(denominator)     ♩ = \(bpm)").font(.system(size: 20)).foregroundStyle(.secondary)
+            if kind == 1 || kind == 2 { notationBlock }
+            if kind == 0 || kind == 2 { tabBlock }
+            Text("Создано в ToneGlass").font(.system(size: 12)).foregroundStyle(.secondary)
+        }
+        .padding(45)
+        .foregroundStyle(.black)
+        .background(.white)
+    }
+
+    private var notationBlock: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("НОТНАЯ ЗАПИСЬ").font(.system(size: 16, weight: .bold))
+            ForEach(0..<5, id: \.self) { line in
+                Rectangle().fill(.black.opacity(0.65)).frame(height: 1)
+                    .overlay(alignment: .leading) {
+                        if line == 2 {
+                            HStack(spacing: 12) {
+                                Text("𝄞").font(.system(size: 38))
+                                ForEach(events.filter { !$0.isRest }.prefix(24)) { event in
+                                    let midi = openMIDIs[min(5, max(0, event.stringIndex))] + event.fret
+                                    VStack(spacing: 1) {
+                                        Circle().fill(.black).frame(width: 10, height: 7)
+                                        Text(noteName(midi)).font(.system(size: 9))
+                                    }.offset(y: CGFloat(64 - midi) * 1.2)
+                                }
+                            }
+                        }
+                    }
+            }
+            Text("Высоты нот рассчитаны по стандартному строю E–A–D–G–B–E.")
+                .font(.system(size: 11)).foregroundStyle(.secondary)
+        }.padding(.vertical, 8)
+    }
+
+    private var tabBlock: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("ТАБУЛАТУРА").font(.system(size: 16, weight: .bold))
+            ForEach(0..<6, id: \.self) { string in
+                HStack(spacing: 8) {
+                    Text(strings[string]).font(.system(size: 13, weight: .bold)).frame(width: 18)
+                    Rectangle().fill(.black.opacity(0.6)).frame(height: 1)
+                        .overlay(alignment: .leading) {
+                            HStack(spacing: 22) {
+                                ForEach(events.filter { $0.stringIndex == string && !$0.isRest }.prefix(30)) { event in
+                                    Text("\(event.fret)").font(.system(size: 12, weight: .bold))
+                                        .padding(.horizontal, 2).background(.white)
+                                }
+                            }
+                        }
+                }
+            }
+        }.padding(.vertical, 8)
+    }
+
+    private func noteName(_ midi: Int) -> String {
+        let names = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"]
+        return names[(midi % 12 + 12) % 12] + "\(midi / 12 - 1)"
+    }
+}
+
+struct TabEditorShareSheet: UIViewControllerRepresentable {
+    let items: [Any]
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) { }
+}
+
 
 struct CapoView: View {
     @State private var capo = 2
