@@ -2370,7 +2370,7 @@ final class StudioAudioEngine: ObservableObject {
 
     private func configureSession() throws {
         let session = AVAudioSession.sharedInstance()
-        try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetooth, .allowBluetoothA2DP])
+        try session.setCategory(.playAndRecord, mode: .measurement, options: [.defaultToSpeaker, .allowBluetooth])
         try session.setActive(true)
         if !isClickAttached {
             engine.attach(clickPlayer)
@@ -2466,8 +2466,10 @@ final class StudioAudioEngine: ObservableObject {
         let session = AVAudioSession.sharedInstance()
         let input = engine.inputNode
         let inputFormat = input.outputFormat(forBus: 0)
-        guard inputFormat.sampleRate > 0, inputFormat.channelCount > 0 else {
-            throw NSError(domain: "ToneGlassStudio", code: 2, userInfo: [NSLocalizedDescriptionKey: "Не удалось подключить микрофон."])
+        guard session.isInputAvailable, inputFormat.sampleRate > 0, inputFormat.channelCount > 0 else {
+            let routeName = session.currentRoute.inputs.map { $0.portName }.joined(separator: ", ")
+            let detail = routeName.isEmpty ? "iPhone не обнаружил аудиовход." : "Текущий вход: \(routeName)."
+            throw NSError(domain: "ToneGlassStudio", code: 2, userInfo: [NSLocalizedDescriptionKey: "iOS не предоставила микрофон для записи. \(detail) Отключи Bluetooth-аудиоустройства и проверь доступ к микрофону в настройках iPhone."])
         }
 
         let interval = 60.0 / Double(max(30, min(300, bpm)))
