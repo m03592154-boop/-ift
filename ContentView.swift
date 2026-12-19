@@ -2340,11 +2340,12 @@ struct TabEditorView: View {
     @State private var exportKind = 0
     @State private var showSaved = false
     @State private var showDeleteConfirmation = false
+    @State private var lastPlaybackStep = Date.distantPast
 
     private let stringNames = ["e", "B", "G", "D", "A", "E"]
     private let durationOptions: [(String, Int)] = [("1/16", 1), ("1/8", 2), ("1/4", 4), ("1/2", 8), ("Целая", 16)]
     private var stepsPerMeasure: Int { max(1, numerator * 16 / denominator) }
-    private var measureCount: Int { max(2, (events.map(\.measure).max() ?? 0) + 2, selectedMeasure + 2) }
+    private var measureCount: Int { max(2, max((events.map(\.measure).max() ?? 0) + 2, selectedMeasure + 2)) }
     private var totalSteps: Int { measureCount * stepsPerMeasure }
     private var selectedEvent: TabEditorEvent? {
         events.first { $0.measure == selectedMeasure && $0.step == selectedStep && $0.stringIndex == selectedString && !$0.isRest }
@@ -2452,7 +2453,8 @@ struct TabEditorView: View {
                         VStack(alignment: .leading, spacing: 6) {
                             Text("ДЛИТЕЛЬНОСТЬ").font(.caption2.bold()).foregroundStyle(.secondary)
                             HStack(spacing: 6) {
-                                ForEach(durationOptions, id: \.1) { option in
+                                ForEach(0..<durationOptions.count, id: \.self) { index in
+                                    let option = durationOptions[index]
                                     Button {
                                         selectedDuration = option.1
                                     } label: {
@@ -2489,7 +2491,10 @@ struct TabEditorView: View {
 
             HStack(spacing: 24) {
                 Button { playhead = 0; selectedMeasure = 0; selectedStep = 0 } label: { Image(systemName: "backward.end.fill") }
-                Button { isPlaying.toggle() } label: {
+                Button {
+                    if !isPlaying { lastPlaybackStep = Date() }
+                    isPlaying.toggle()
+                } label: {
                     Image(systemName: isPlaying ? "pause.fill" : "play.fill")
                         .font(.title2).frame(width: 48, height: 48)
                         .background(AppPalette.ice.opacity(0.2), in: Circle())
@@ -2507,8 +2512,9 @@ struct TabEditorView: View {
         .onReceive(Timer.publish(every: 0.1, on: .main, in: .common).autoconnect()) { _ in
             guard isPlaying else { return }
             let interval = 60.0 / Double(max(30, bpm)) / 4.0
-            let expected = Int(Date.timeIntervalSinceReferenceDate / interval)
-            if expected != playhead {
+            guard Date().timeIntervalSince(lastPlaybackStep) >= interval else { return }
+            lastPlaybackStep = Date()
+            if true {
                 playhead = (playhead + 1) % max(1, totalSteps)
                 if playhead % max(1, 16 / denominator) == 0 {
                     AudioServicesPlaySystemSound(1104)
