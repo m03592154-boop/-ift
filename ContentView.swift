@@ -1235,7 +1235,8 @@ struct ToolsView: View {
         ("Каподастр","slider.horizontal.3","Транспонирование аккордов"),
         ("Библиотека интервалов","waveform.path","Интервалы на грифе"),
         ("Тренажёр гамм","pianokeys","Изучение гамм на грифе"),
-        ("Генератор последовательностей","shuffle","Создание и сохранение аккордовых цепочек")
+        ("Генератор последовательностей","shuffle","Создание и сохранение аккордовых цепочек"),
+        ("Студия записи","waveform","Запись и сведение гитарных дорожек")
     ]
     var body: some View {
         Group {
@@ -1273,6 +1274,7 @@ struct ToolDetailView: View {
             case "Академия": AcademyView()
             case "Визуализатор грифа": FretVisualizerView()
             case "Редактор табулатур": TabEditorView()
+            case "Студия записи": RecordingStudioView()
             case "Каподастр": CapoView()
             case "Библиотека интервалов": IntervalsView()
             case "Тренажёр гамм": ScalesView()
@@ -2306,6 +2308,438 @@ struct FretVisualizerView: View {
         .onChange(of: tuningOptions) { _, options in
             if !options.contains(tuningName) { tuningName = options.first ?? "Standard" }
         }
+    }
+}
+
+
+// MARK: - Recording studio
+
+struct StudioTrack: Codable, Identifiable, Equatable {
+    var id: UUID = UUID()
+    var name: String
+    var fileName: String
+    var color: Int = 0
+    var offset: Double = 0
+    var volume: Float = 1
+    var pan: Float = 0
+    var pitchSemitones: Int = 0
+    var trimStart: Double = 0
+    var trimEnd: Double = 0
+    var duration: Double = 0
+}
+
+private final class StudioRecorderBox {
+    private let lock = NSLock()
+    private var file: AVAudioFile?
+    func set(_ newFile: AVAudioFile?) { lock.lock(); file = newFile; lock.unlock() }
+    func write(_ buffer: AVAudioPCMBuffer) {
+        lock.lock()
+        defer { lock.unlock() }
+        try? file?.write(from: buffer)
+    }
+    func close() { lock.lock(); file = nil; lock.unlock() }
+}
+
+@MainActor
+final class StudioAudioEngine: ObservableObject {
+    static let shared = StudioAudioEngine()
+    private let engine = AVAudioEngine()
+    private let recorder = StudioRecorderBox()
+    private var players: [UUID: AVAudioPlayerNode] = [:]
+    private var pitchUnits: [UUID: AVAudioUnitTimePitch] = [:]
+    private let clickPlayer = AVAudioPlayerNode()
+    private var isClickAttached = false
+    private var tapInstalled = false
+    private var activeRecordingURL: URL?
+    @Published private(set) var isRecording = false
+    @Published private(set) var isPlaying = false
+
+    private var directory: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let folder = base.appendingPathComponent("ToneGlassStudio", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder
+    }
+
+    func fileURL(_ name: String) -> URL { directory.appendingPathComponent(name) }
+
+    func duration(of track: StudioTrack) -> Double {
+        guard let file = try? AVAudioFile(forReading: fileURL(track.fileName)), file.fileFormat.sampleRate > 0 else { return 0 }
+        return Double(file.length) / file.fileFormat.sampleRate
+    }
+
+    private func configureSession() throws {
+        let session = AVAudioSession.sharedInstance()
+        try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetooth, .allowBluetoothA2DP])
+        try session.setActive(true)
+        if !isClickAttached {
+            engine.attach(clickPlayer)
+            engine.connect(clickPlayer, to: engine.mainMixerNode, format: nil)
+            isClickAttached = true
+        }
+        if !engine.isRunning {
+            engine.prepare()
+            try engine.start()
+        }
+    }
+
+    private func clickBuffer(sampleRate: Double, accent: Bool) -> AVAudioPCMBuffer? {
+        let frames = AVAudioFrameCount(max(1, Int(sampleRate * 0.045)))
+        guard let format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1),
+              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames),
+              let samples = buffer.floatChannelData?[0] else { return nil }
+        buffer.frameLength = frames
+        let frequency = accent ? 1450.0 : 950.0
+        for i in 0..<Int(frames) {
+            let t = Double(i) / sampleRate
+            let envelope = exp(-t * 75.0)
+            samples[i] = Float(sin(2 * Double.pi * frequency * t) * envelope * (accent ? 0.52 : 0.34))
+        }
+        return buffer
+    }
+
+    private func scheduleMetronome(bpm: Int, beatsPerBar: Int, startHost: UInt64, count: Int) {
+        let format = engine.mainMixerNode.outputFormat(forBus: 0)
+        let rate = format.sampleRate > 0 ? format.sampleRate : 44100
+        guard let strong = clickBuffer(sampleRate: rate, accent: true),
+              let soft = clickBuffer(sampleRate: rate, accent: false) else { return }
+        let interval = 60.0 / Double(max(30, min(300, bpm)))
+        for beat in 0..<count {
+            let seconds = Double(beat) * interval
+            let host = startHost + AVAudioTime.hostTime(forSeconds: seconds)
+            let when = AVAudioTime(hostTime: host)
+            clickPlayer.scheduleBuffer(beat % max(1, beatsPerBar) == 0 ? strong : soft, at: when, options: [])
+        }
+        if !clickPlayer.isPlaying { clickPlayer.play(at: AVAudioTime(hostTime: startHost)) }
+    }
+
+    private func scheduleTracks(_ tracks: [StudioTrack], startHost: UInt64) throws {
+        for track in tracks {
+            let url = fileURL(track.fileName)
+            guard FileManager.default.fileExists(atPath: url.path),
+                  let file = try? AVAudioFile(forReading: url) else { continue }
+            let format = file.processingFormat
+            let player = AVAudioPlayerNode()
+            let pitch = AVAudioUnitTimePitch()
+            pitch.pitch = Float(track.pitchSemitones * 100)
+            player.volume = max(0, min(1, track.volume))
+            player.pan = max(-1, min(1, track.pan))
+            engine.attach(player)
+            engine.attach(pitch)
+            engine.connect(player, to: pitch, format: format)
+            engine.connect(pitch, to: engine.mainMixerNode, format: nil)
+            let sampleRate = file.fileFormat.sampleRate
+            let startFrame = AVAudioFramePosition(max(0, track.trimStart) * sampleRate)
+            let naturalEnd = Double(file.length) / sampleRate
+            let endSeconds = track.trimEnd > 0 ? min(naturalEnd, track.trimEnd) : naturalEnd
+            let frameCount = AVAudioFrameCount(max(0, min(Double(file.length) - Double(startFrame), (endSeconds - track.trimStart) * sampleRate)))
+            guard frameCount > 0 else { engine.detach(player); engine.detach(pitch); continue }
+            let when = AVAudioTime(hostTime: startHost + AVAudioTime.hostTime(forSeconds: max(0, track.offset)))
+            player.scheduleSegment(file, startingFrame: startFrame, frameCount: frameCount, at: when, completionHandler: nil)
+            players[track.id] = player
+            pitchUnits[track.id] = pitch
+            player.play(at: AVAudioTime(hostTime: startHost))
+        }
+    }
+
+    func play(_ tracks: [StudioTrack], bpm: Int, beatsPerBar: Int, metronome: Bool) throws {
+        stopPlayback()
+        try configureSession()
+        let start = mach_absolute_time() + AVAudioTime.hostTime(forSeconds: 0.18)
+        try scheduleTracks(tracks, startHost: start)
+        if metronome { scheduleMetronome(bpm: bpm, beatsPerBar: beatsPerBar, startHost: start, count: 2400) }
+        isPlaying = true
+    }
+
+    func beginRecording(overdub: [StudioTrack], bpm: Int, beatsPerBar: Int, metronome: Bool, countInBars: Int) async throws -> String {
+        guard !isRecording else { throw NSError(domain: "ToneGlassStudio", code: 1, userInfo: [NSLocalizedDescriptionKey: "Запись уже идёт."]) }
+        stopPlayback()
+        try configureSession()
+        let session = AVAudioSession.sharedInstance()
+        let input = engine.inputNode
+        let inputFormat = input.outputFormat(forBus: 0)
+        guard inputFormat.sampleRate > 0, inputFormat.channelCount > 0 else {
+            throw NSError(domain: "ToneGlassStudio", code: 2, userInfo: [NSLocalizedDescriptionKey: "Не удалось подключить микрофон."])
+        }
+
+        let interval = 60.0 / Double(max(30, min(300, bpm)))
+        let countIn = max(0, countInBars) * max(1, beatsPerBar)
+        let startHost = mach_absolute_time() + AVAudioTime.hostTime(forSeconds: 0.16 + Double(countIn) * interval)
+        if metronome {
+            let clickStart = mach_absolute_time() + AVAudioTime.hostTime(forSeconds: 0.08)
+            scheduleMetronome(bpm: bpm, beatsPerBar: beatsPerBar, startHost: clickStart, count: 2400)
+        }
+
+        if countIn > 0 {
+            try await Task.sleep(nanoseconds: UInt64(Double(countIn) * interval * 1_000_000_000))
+        }
+
+        let name = "studio-\(UUID().uuidString).caf"
+        let url = fileURL(name)
+        let file = try AVAudioFile(forWriting: url, settings: inputFormat.settings)
+        recorder.set(file)
+        activeRecordingURL = url
+        input.removeTap(onBus: 0)
+        input.installTap(onBus: 0, bufferSize: 2048, format: inputFormat) { [recorder] buffer, _ in
+            recorder.write(buffer)
+        }
+        tapInstalled = true
+        try scheduleTracks(overdub, startHost: startHost)
+        isRecording = true
+        isPlaying = !overdub.isEmpty
+        return name
+    }
+
+    func stopRecording() -> (String?, Double) {
+        guard isRecording else { return (nil, 0) }
+        if tapInstalled {
+            engine.inputNode.removeTap(onBus: 0)
+            tapInstalled = false
+        }
+        recorder.close()
+        isRecording = false
+        let url = activeRecordingURL
+        activeRecordingURL = nil
+        let seconds: Double
+        if let url, let file = try? AVAudioFile(forReading: url), file.fileFormat.sampleRate > 0 {
+            seconds = Double(file.length) / file.fileFormat.sampleRate
+        } else { seconds = 0 }
+        stopPlayback()
+        return (url?.lastPathComponent, seconds)
+    }
+
+    func stopPlayback() {
+        players.values.forEach { $0.stop(); engine.detach($0) }
+        pitchUnits.values.forEach { engine.detach($0) }
+        players.removeAll()
+        pitchUnits.removeAll()
+        clickPlayer.stop()
+        isPlaying = false
+    }
+
+    func stopAll() {
+        if isRecording { _ = stopRecording() } else { stopPlayback() }
+        if engine.isRunning { engine.stop() }
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+}
+
+struct RecordingStudioView: View {
+    @StateObject private var audio = StudioAudioEngine.shared
+    @State private var tracks: [StudioTrack] = []
+    @State private var bpm = 100
+    @State private var beatsPerBar = 4
+    @State private var metronomeEnabled = true
+    @State private var countInBars = 1
+    @State private var isCountingIn = false
+    @State private var recordingName = "Новая дорожка"
+    @State private var errorText: String?
+    @State private var showDelete: UUID?
+    @State private var showMicAlert = false
+    private let colors: [Color] = [AppPalette.sage, AppPalette.ice, .orange, .purple, .pink, .cyan]
+
+    private var projectKey: String { "ToneGlass.Studio.Tracks.v1" }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 15) {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("СТУДИЯ ЗАПИСИ").font(.caption.bold()).tracking(1.3).foregroundStyle(AppPalette.ice)
+                            Text("Многодорожечная запись").font(.title2.bold())
+                        }
+                        Spacer()
+                        Image(systemName: "waveform").font(.title).foregroundStyle(AppPalette.ice)
+                    }
+                    TextField("Название новой дорожки", text: $recordingName)
+                        .padding(12).background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 11))
+                    HStack(spacing: 10) {
+                        settingStepper("BPM", value: $bpm, range: 30...300)
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("РАЗМЕР").font(.caption2.bold()).foregroundStyle(.secondary)
+                            Picker("Размер", selection: $beatsPerBar) {
+                                ForEach([2,3,4,5,6,7,8,9,12], id: \.self) { Text("\($0)/4").tag($0) }
+                            }.pickerStyle(.menu).tint(AppPalette.ice)
+                        }.frame(maxWidth: .infinity, alignment: .leading).padding(10).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
+                    }
+                    Toggle(isOn: $metronomeEnabled) {
+                        Label("Метроном при записи и воспроизведении", systemImage: "metronome")
+                    }.tint(AppPalette.sage)
+                    HStack {
+                        Text("Отсчёт перед записью").font(.subheadline)
+                        Spacer()
+                        Picker("Отсчёт", selection: $countInBars) {
+                            Text("Без отсчёта").tag(0)
+                            Text("1 такт").tag(1)
+                            Text("2 такта").tag(2)
+                        }.pickerStyle(.segmented).frame(maxWidth: 210)
+                    }
+                }.padding(15).glassCard()
+
+                HStack(spacing: 10) {
+                    Button {
+                        if audio.isRecording {
+                            let result = audio.stopRecording()
+                            if let file = result.0 {
+                                var track = StudioTrack(name: recordingName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Дорожка \(tracks.count + 1)" : recordingName, fileName: file, color: tracks.count % colors.count, duration: result.1)
+                                track.offset = 0
+                                tracks.append(track)
+                                saveTracks()
+                                recordingName = "Новая дорожка"
+                            }
+                        } else {
+                            startRecording()
+                        }
+                    } label: {
+                        Label(audio.isRecording ? "Завершить" : "Запись", systemImage: audio.isRecording ? "stop.fill" : "record.circle")
+                            .font(.headline).frame(maxWidth: .infinity).padding(14)
+                            .foregroundStyle(.white).background(audio.isRecording ? Color.red : AppPalette.sage, in: RoundedRectangle(cornerRadius: 14))
+                    }.disabled(isCountingIn)
+                    Button {
+                        do {
+                            if audio.isPlaying { audio.stopPlayback() }
+                            else { try audio.play(tracks, bpm: bpm, beatsPerBar: beatsPerBar, metronome: metronomeEnabled) }
+                        } catch { errorText = error.localizedDescription }
+                    } label: {
+                        Label(audio.isPlaying ? "Стоп" : "Слушать", systemImage: audio.isPlaying ? "stop.fill" : "play.fill")
+                            .font(.headline).frame(maxWidth: .infinity).padding(14)
+                            .foregroundStyle(Color.primary).background(.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 14))
+                    }.disabled(audio.isRecording || isCountingIn || tracks.isEmpty)
+                }
+
+                if isCountingIn {
+                    HStack { ProgressView(); Text("Подготовка записи…").font(.subheadline) }
+                        .frame(maxWidth: .infinity).padding(12).glassCard()
+                }
+
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text("ДОРОЖКИ").font(.caption.bold()).tracking(1.2).foregroundStyle(.secondary)
+                        Spacer()
+                        Text("\(tracks.count)").font(.caption.monospacedDigit()).foregroundStyle(AppPalette.ice)
+                    }
+                    if tracks.isEmpty {
+                        VStack(spacing: 8) {
+                            Image(systemName: "waveform.path").font(.system(size: 34)).foregroundStyle(AppPalette.ice.opacity(0.7))
+                            Text("Пока нет дорожек").font(.headline)
+                            Text("Запиши ритм-гитару, затем добавь соло поверх неё.").font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                        }.frame(maxWidth: .infinity).padding(24).glassCard()
+                    } else {
+                        ForEach($tracks) { $track in
+                            trackCard(track: $track)
+                        }
+                    }
+                }
+                if let errorText {
+                    Text(errorText).font(.caption).foregroundStyle(.red)
+                }
+                Text("Дорожки хранятся на этом iPhone. Во время наложения предыдущие партии и метроном воспроизводятся, а микрофон записывает новую партию отдельно. Для чистого клика лучше использовать наушники.")
+                    .font(.caption2).foregroundStyle(.secondary)
+            }
+            .padding(16)
+        }
+        .onAppear(perform: loadTracks)
+        .onChange(of: tracks) { _, _ in saveTracks() }
+        .onDisappear { if audio.isRecording { let _ = audio.stopRecording() }; audio.stopAll() }
+        .alert("Не удалось начать запись", isPresented: $showMicAlert) {
+            Button("ОК", role: .cancel) { }
+        } message: { Text(errorText ?? "Проверь доступ к микрофону в настройках iPhone.") }
+    }
+
+    private func settingStepper(_ title: String, value: Binding<Int>, range: ClosedRange<Int>) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title).font(.caption2.bold()).foregroundStyle(.secondary)
+            HStack(spacing: 9) {
+                Button { value.wrappedValue = max(range.lowerBound, value.wrappedValue - 1) } label: { Image(systemName: "minus.circle.fill") }
+                Text("\(value.wrappedValue)").font(.headline.monospacedDigit())
+                Button { value.wrappedValue = min(range.upperBound, value.wrappedValue + 1) } label: { Image(systemName: "plus.circle.fill") }
+            }.tint(AppPalette.ice).padding(10).frame(maxWidth: .infinity).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func trackCard(track: Binding<StudioTrack>) -> some View {
+        let item = track.wrappedValue
+        let color = colors[item.color % colors.count]
+        return VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 9) {
+                RoundedRectangle(cornerRadius: 4).fill(color).frame(width: 7, height: 38)
+                TextField("Название дорожки", text: track.name).font(.subheadline.bold())
+                Spacer()
+                Menu {
+                    Button("Удалить дорожку", role: .destructive) { deleteTrack(item) }
+                    Button("Сбросить положение") { track.offset.wrappedValue = 0; track.trimStart.wrappedValue = 0; track.trimEnd.wrappedValue = 0 }
+                } label: { Image(systemName: "ellipsis.circle").font(.title3) }
+            }
+            HStack {
+                Label(String(format: "%.1f сек", item.duration), systemImage: "waveform")
+                Spacer()
+                Text("Тон: \(item.pitchSemitones > 0 ? "+" : "")\(item.pitchSemitones)").monospacedDigit()
+            }.font(.caption).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack { Text("Положение на шкале"); Spacer(); Text(String(format: "%.1f с", item.offset)) }
+                    .font(.caption2).foregroundStyle(.secondary)
+                Slider(value: track.offset, in: 0...max(30, item.offset + 30))
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                HStack { Text("Громкость"); Spacer(); Text("\(Int(item.volume * 100))%") }.font(.caption2).foregroundStyle(.secondary)
+                Slider(value: track.volume, in: 0...1)
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                HStack { Text("Панорама"); Spacer(); Text(item.pan < -0.05 ? "Лево" : (item.pan > 0.05 ? "Право" : "Центр")) }.font(.caption2).foregroundStyle(.secondary)
+                Slider(value: track.pan, in: -1...1)
+            }
+            HStack {
+                Text("Тональность").font(.caption2).foregroundStyle(.secondary)
+                Spacer()
+                Button { track.pitchSemitones.wrappedValue = max(-12, item.pitchSemitones - 1) } label: { Image(systemName: "minus.circle.fill") }
+                Text("\(item.pitchSemitones > 0 ? "+" : "")\(item.pitchSemitones)").font(.caption.monospacedDigit()).frame(minWidth: 32)
+                Button { track.pitchSemitones.wrappedValue = min(12, item.pitchSemitones + 1) } label: { Image(systemName: "plus.circle.fill") }
+            }.tint(AppPalette.ice)
+            if item.duration > 0 {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Обрезка начала: \(item.trimStart, specifier: "%.1f") с").font(.caption2).foregroundStyle(.secondary)
+                    Slider(value: track.trimStart, in: 0...max(0.1, item.duration - 0.1))
+                    Text("Обрезка конца: \(item.trimEnd == 0 ? item.duration : item.trimEnd, specifier: "%.1f") с").font(.caption2).foregroundStyle(.secondary)
+                    Slider(value: Binding(get: { item.trimEnd == 0 ? item.duration : item.trimEnd }, set: { track.trimEnd.wrappedValue = $0 }), in: max(0.1, item.trimStart + 0.1)...max(0.2, item.duration))
+                }
+            }
+        }.padding(13).glassCard()
+    }
+
+    private func startRecording() {
+        errorText = nil
+        isCountingIn = true
+        Task {
+            do {
+                _ = try await audio.beginRecording(overdub: tracks, bpm: bpm, beatsPerBar: beatsPerBar, metronome: metronomeEnabled, countInBars: countInBars)
+                isCountingIn = false
+            } catch {
+                errorText = error.localizedDescription
+                isCountingIn = false
+                showMicAlert = true
+            }
+        }
+    }
+
+    private func loadTracks() {
+        guard let data = UserDefaults.standard.data(forKey: projectKey),
+              let decoded = try? JSONDecoder().decode([StudioTrack].self, from: data) else { return }
+        tracks = decoded.filter { FileManager.default.fileExists(atPath: audio.fileURL($0.fileName).path) }
+        for index in tracks.indices {
+            if tracks[index].duration <= 0 { tracks[index].duration = audio.duration(of: tracks[index]) }
+        }
+    }
+
+    private func saveTracks() {
+        guard let data = try? JSONEncoder().encode(tracks) else { return }
+        UserDefaults.standard.set(data, forKey: projectKey)
+    }
+
+    private func deleteTrack(_ track: StudioTrack) {
+        try? FileManager.default.removeItem(at: audio.fileURL(track.fileName))
+        tracks.removeAll { $0.id == track.id }
+        saveTracks()
     }
 }
 
