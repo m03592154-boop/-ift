@@ -2466,10 +2466,10 @@ final class StudioAudioEngine: ObservableObject {
         let session = AVAudioSession.sharedInstance()
         let input = engine.inputNode
         let inputFormat = input.outputFormat(forBus: 0)
-        guard session.isInputAvailable, inputFormat.sampleRate > 0, inputFormat.channelCount > 0 else {
+        guard inputFormat.sampleRate > 0, inputFormat.channelCount > 0 else {
             let routeName = session.currentRoute.inputs.map { $0.portName }.joined(separator: ", ")
-            let detail = routeName.isEmpty ? "iPhone не обнаружил аудиовход." : "Текущий вход: \(routeName)."
-            throw NSError(domain: "ToneGlassStudio", code: 2, userInfo: [NSLocalizedDescriptionKey: "iOS не предоставила микрофон для записи. \(detail) Отключи Bluetooth-аудиоустройства и проверь доступ к микрофону в настройках iPhone."])
+            let detail = routeName.isEmpty ? "iOS не обнаружила активный аудиовход." : "Активный вход: \(routeName)."
+            throw NSError(domain: "ToneGlassStudio", code: 2, userInfo: [NSLocalizedDescriptionKey: "Микрофон обнаружен, но аудиодвижок не получил формат сигнала (частота: \(inputFormat.sampleRate), каналов: \(inputFormat.channelCount)). \(detail) Перезапусти приложение и попробуй снова."])
         }
 
         let interval = 60.0 / Double(max(30, min(300, bpm)))
