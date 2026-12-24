@@ -467,14 +467,28 @@ struct TunerView: View {
         "8 String Drop E":["E₁","B₁","E₂","A₂","D₃","G₃","B₃","E₄"],
         "8 String Drop D":["D₁","A₁","D₂","G₂","C₃","F₃","A₃","D₄"],
         "9 String Standard":["C♯₁","F♯₁","B₁","E₂","A₂","D₃","G₃","B₃","E₄"],
-        "9 String Drop B":["B₀","F♯₁","B₁","E₂","A₂","D₃","G₃","B₃","E₄"]
+        "9 String Drop B":["B₀","F♯₁","B₁","E₂","A₂","D₃","G₃","B₃","E₄"],
+        "Bass 4 String Standard":["E₁","A₁","D₂","G₂"],
+        "Bass 4 String Drop D":["D₁","A₁","D₂","G₂"],
+        "Bass 4 String Half-step Down":["E♭₁","A♭₁","D♭₂","G♭₂"],
+        "Bass 5 String Standard":["B₀","E₁","A₁","D₂","G₂"],
+        "Bass 5 String Drop A":["A₀","E₁","A₁","D₂","G₂"],
+        "Bass 5 String High C":["E₁","A₁","D₂","G₂","C₃"],
+        "Bass 6 String Standard":["B₀","E₁","A₁","D₂","G₂","C₃"],
+        "Bass 6 String Low F#":["F♯₀","B₀","E₁","A₁","D₂","G₂"],
+        "Bass 6 String Drop A":["A₀","E₁","A₁","D₂","G₂","C₃"]
     ]
     private var standardMIDIs: [Int] { GuitarSetup.openMIDINotes(instrumentType: instrumentType, stringCount: stringCount) }
     private var standardNotes: [String] { standardMIDIs.map(GuitarSetup.noteName(for:)) }
     private var availablePresetNames: [String] {
-        builtIn.filter { $0.value.count == stringCount }.keys.sorted()
+        if instrumentType == "Скрипка" { return ["Стандартный"] }
+        let isBass = instrumentType.localizedCaseInsensitiveContains("бас")
+        return builtIn.filter { name, notes in
+            notes.count == stringCount && (isBass ? name.hasPrefix("Bass ") : !name.hasPrefix("Bass ") && name != "Стандартный")
+        }.keys.sorted()
     }
     private func notesForTuning(_ name: String) -> [String] {
+        if name == "Стандартный" && instrumentType == "Скрипка" { return standardNotes }
         if let saved = game.savedTunings[name], saved.count == stringCount { return saved }
         if let preset = builtIn[name], preset.count == stringCount { return preset }
         return standardNotes
