@@ -452,6 +452,7 @@ struct TunerView: View {
     @State private var newTuningNotes = "E2 A2 D3 G3 B3 E4"
     private let builtIn: [String:[String]] = [
         "Standard":["E₂","A₂","D₃","G₃","B₃","E₄"],
+        "Стандартный":["G₃","D₄","A₄","E₅"],
         "Drop D":["D₂","A₂","D₃","G₃","B₃","E₄"],
         "Drop C":["C₂","G₂","C₃","F₃","A₃","D₄"],
         "D Standard":["D₂","G₂","C₃","F₃","A₃","D₄"],
@@ -841,6 +842,7 @@ func midiNumber(for note:String) -> Int? {
 
 enum GuitarSetup {
     static func openMIDINotes(instrumentType: String, stringCount: Int) -> [Int] {
+        if instrumentType == "Скрипка" { return [55, 62, 69, 76] } // G3 D4 A4 E5
         if instrumentType == "Бас-гитара" {
             switch stringCount {
             case 5: return [23, 28, 33, 38, 43]       // B0 E1 A1 D2 G2
@@ -1229,7 +1231,6 @@ final class ChordRecognitionEngine: ObservableObject {
 struct ToolsView: View {
     @AppStorage("ToneGlass.LastSelectedTool") private var selectedTool = ""
     private let tools = [
-        ("Академия","graduationcap.fill","5 миров · 50 уроков"),
         ("Визуализатор грифа","guitars.fill","Ноты на всех 24 ладах"),
         ("Редактор табулатур","music.note.list","Создавай и сохраняй табы"),
         ("Каподастр","slider.horizontal.3","Транспонирование аккордов"),
@@ -1271,7 +1272,6 @@ struct ToolDetailView: View {
         VStack(spacing:0) {
             HStack { Button(action:onBack) { Label("Инструменты",systemImage:"chevron.left") }; Spacer() }.padding(.horizontal,18).padding(.top,14)
             switch title {
-            case "Академия": AcademyView()
             case "Визуализатор грифа": FretVisualizerView()
             case "Редактор табулатур": TabEditorView()
             case "Студия записи": RecordingStudioView()
@@ -3457,7 +3457,7 @@ struct IntervalsView: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            .background(AppPalette.background.ignoresSafeArea())
+            .background(Color(red: 0.16, green: 0.20, blue: 0.19).ignoresSafeArea())
             .navigationTitle("Выбор интервала")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -3869,7 +3869,7 @@ struct ProgressionView: View {
                         }
                     }.padding(18)
                 }
-                .background(AppPalette.background.ignoresSafeArea())
+                .background(Color(red: 0.16, green: 0.20, blue: 0.19).ignoresSafeArea())
                 .navigationTitle("Выбор тональности")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -3926,7 +3926,7 @@ struct SettingsView: View {
                         settingsCard("Звук и микрофон", "Чувствительность и обработка сигнала", "mic.fill")
                     }
                     NavigationLink { GuitarSettingsView(tuner: tuner) } label: {
-                        settingsCard("Настройка гитары", "Инструмент, струны и калибровка", "guitars.fill")
+                        settingsCard("Настройка инструмента", "Гитара, бас, скрипка и калибровка", "guitars.fill")
                     }
                     NavigationLink { AudioOutputSettingsView() } label: {
                         settingsCard("Вывод звука", "Динамик, наушники и Bluetooth", "speaker.wave.2.fill")
@@ -3943,7 +3943,7 @@ struct SettingsView: View {
                     .padding(16).glassCard()
                 }.padding(18)
             }
-            .background(AppPalette.background.ignoresSafeArea())
+            .background(Color(red: 0.16, green: 0.20, blue: 0.19).ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
             .alert("Сбросить настройки?", isPresented: $showReset) {
                 Button("Отмена", role: .cancel) { }
@@ -4031,7 +4031,7 @@ struct SoundMicSettingsView: View {
                 }.padding(16).glassCard()
             }.padding(18)
         }
-        .background(AppPalette.background.ignoresSafeArea())
+        .background(Color(red: 0.16, green: 0.20, blue: 0.19).ignoresSafeArea())
         .navigationTitle("Звук и микрофон").navigationBarTitleDisplayMode(.inline)
         .onAppear {
             tuner.inputSensitivity = inputSensitivity
@@ -4047,16 +4047,17 @@ struct GuitarSettingsView: View {
     @AppStorage("ToneGlass.InstrumentType") private var instrumentType = "Электрогитара"
     @AppStorage("ToneGlass.StringCount") private var stringCount = 6
     @AppStorage("ToneGlass.LeftHanded") private var leftHanded = false
-    private var allowedStrings: [Int] { instrumentType == "Бас-гитара" ? [4, 5, 6] : [6, 7, 8, 9] }
+    private var allowedStrings: [Int] { instrumentType == "Скрипка" ? [4] : (instrumentType == "Бас-гитара" ? [4, 5, 6] : [6, 7, 8, 9]) }
     var body: some View {
         Form {
             Section("Инструмент") {
                 Picker("Тип инструмента", selection: $instrumentType) {
                     Text("Электрогитара").tag("Электрогитара")
                     Text("Бас-гитара").tag("Бас-гитара")
+                    Text("Скрипка").tag("Скрипка")
                 }
                 .onChange(of: instrumentType) { _, value in
-                    stringCount = value == "Бас-гитара" ? 4 : 6
+                    stringCount = value == "Скрипка" ? 4 : (value == "Бас-гитара" ? 4 : 6)
                     applyTuning()
                 }
                 Picker("Количество струн", selection: $stringCount) {
@@ -4074,8 +4075,8 @@ struct GuitarSettingsView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
-        .scrollContentBackground(.hidden).background(AppPalette.background.ignoresSafeArea())
-        .navigationTitle("Настройка гитары").navigationBarTitleDisplayMode(.inline)
+        .scrollContentBackground(.hidden).background(Color(red: 0.16, green: 0.20, blue: 0.19).ignoresSafeArea())
+        .navigationTitle("Настройка инструмента").navigationBarTitleDisplayMode(.inline)
         .onAppear { if !allowedStrings.contains(stringCount) { stringCount = allowedStrings[0] }; applyTuning() }
     }
     private func applyTuning() {
@@ -4093,7 +4094,7 @@ struct AudioOutputSettingsView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
-        .scrollContentBackground(.hidden).background(AppPalette.background.ignoresSafeArea())
+        .scrollContentBackground(.hidden).background(Color(red: 0.16, green: 0.20, blue: 0.19).ignoresSafeArea())
         .navigationTitle("Вывод звука").navigationBarTitleDisplayMode(.inline)
     }
 }
