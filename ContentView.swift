@@ -2382,7 +2382,7 @@ final class StudioAudioEngine: ObservableObject {
         return Double(file.length) / file.fileFormat.sampleRate
     }
 
-    private func configureSession() throws {
+    private func configureSession(startEngine: Bool = true) throws {
         let session = AVAudioSession.sharedInstance()
         try session.setCategory(.playAndRecord, mode: .measurement, options: [.defaultToSpeaker, .allowBluetooth])
         try session.setActive(true)
@@ -2391,7 +2391,7 @@ final class StudioAudioEngine: ObservableObject {
             engine.connect(clickPlayer, to: engine.mainMixerNode, format: nil)
             isClickAttached = true
         }
-        if !engine.isRunning {
+        if startEngine && !engine.isRunning {
             engine.prepare()
             try engine.start()
         }
@@ -2476,7 +2476,9 @@ final class StudioAudioEngine: ObservableObject {
             throw NSError(domain: "ToneGlassStudio", code: 3, userInfo: [NSLocalizedDescriptionKey: "Разреши ToneGlass доступ к микрофону в настройках iPhone."])
         }
         stopPlayback()
-        try configureSession()
+        // Activate the recording route first, but don't start the engine until
+        // the microphone tap has been installed with the hardware input format.
+        try configureSession(startEngine: false)
         let session = AVAudioSession.sharedInstance()
         let input = engine.inputNode
         let inputFormat = input.outputFormat(forBus: 0)
@@ -2508,6 +2510,10 @@ final class StudioAudioEngine: ObservableObject {
             recorder.write(buffer)
         }
         tapInstalled = true
+        if !engine.isRunning {
+            engine.prepare()
+            try engine.start()
+        }
         try scheduleTracks(overdub, startHost: startHost)
         isRecording = true
         isPlaying = !overdub.isEmpty
