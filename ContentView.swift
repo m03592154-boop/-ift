@@ -2415,16 +2415,22 @@ final class StudioAudioEngine: ObservableObject {
     private func scheduleMetronome(bpm: Int, beatsPerBar: Int, startHost: UInt64, count: Int) {
         let format = engine.mainMixerNode.outputFormat(forBus: 0)
         let rate = format.sampleRate > 0 ? format.sampleRate : 44100
-        guard let strong = clickBuffer(sampleRate: rate, accent: true),
-              let soft = clickBuffer(sampleRate: rate, accent: false) else { return }
         let interval = 60.0 / Double(max(30, min(300, bpm)))
-        for beat in 0..<count {
+        let barLength = max(1, beatsPerBar)
+
+        // AVAudioPlayerNode may still be using a scheduled buffer when the next
+        // beat is queued. Give every beat its own buffer instead of reusing
+        // the same two AVAudioPCMBuffer instances thousands of times.
+        for beat in 0..<max(0, count) {
+            let accent = beat % barLength == 0
+            guard let buffer = clickBuffer(sampleRate: rate, accent: accent) else { continue }
             let seconds = Double(beat) * interval
             let host = startHost + AVAudioTime.hostTime(forSeconds: seconds)
-            let when = AVAudioTime(hostTime: host)
-            clickPlayer.scheduleBuffer(beat % max(1, beatsPerBar) == 0 ? strong : soft, at: when, options: [])
+            clickPlayer.scheduleBuffer(buffer, at: AVAudioTime(hostTime: host), options: [])
         }
-        if !clickPlayer.isPlaying { clickPlayer.play(at: AVAudioTime(hostTime: startHost)) }
+        if !clickPlayer.isPlaying {
+            clickPlayer.play(at: AVAudioTime(hostTime: startHost))
+        }
     }
 
     private func scheduleTracks(_ tracks: [StudioTrack], startHost: UInt64) throws {
